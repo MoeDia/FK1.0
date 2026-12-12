@@ -1,0 +1,51 @@
+# ~/.config/udiskie/config.yml — USB sticks, external disks, SD cards (udiskie 2.x; the
+# session starts it, ~/.config/dwl/autostart.sh). udiskie mounts what you plug in, under
+# /run/media/$USER; kawa-drives does everything you see of it: the notice with its click,
+# the bar's drive mark, the passphrase of an encrypted drive. YAML: a typo here stops
+# udiskie (the session restarts it four times, then says so in a notice).
+program_options:
+  tray: false              # no tray icon: the bar has its own drive mark
+  automount: true          # what is plugged in opens by itself
+  notify: true             # udiskie's own notices: only a failure, below
+  file_manager: ""         # (opening goes through kawa-drives: yazi in a window)
+  # an encrypted drive's passphrase: a small menu, typing hidden (Esc: left locked)
+  password_prompt: ["kawa-drives", "passphrase", "{device_file}", "{id_label}", "{drive_label}"]
+  # every change: the notices and the bar's mark (kawa-drives --help)
+  event_hook: ["kawa-drives", "event", "{event}", "{device_file}", "{is_external}", "{id_label}", "{drive_label}"]
+
+# Only what you plug in opens by itself — and a disk image you open yourself. The first
+# matching rule decides, for the device and then for what it is part of.
+device_config:
+  # a partition inside a disk image (most .iso files have some): the image decides, below
+  - device_file: '/dev/loop*p*'
+    skip: automount
+  # a disk image (udisksctl loop-setup -f FILE.iso): udisks counts every image as the
+  # system's, so it goes by who set it up — yours opens like a stick, any other stays closed
+  # (the number is your user ID, filled in when the theme is applied)
+  - is_loop: true
+    setup_by_uid: !!int "@UID@"
+    automount: true
+  - is_loop: true
+    automount: false
+  # the machine's own disks — a Windows partition, a second internal drive, an encrypted
+  # partition the system does not unlock at boot — stay closed: udiskie would otherwise try
+  # each at every login (and ask for the admin password, or a passphrase). An unlocked
+  # encrypted drive counts as the system's to udisks (it has no drive of its own): those go
+  # through, or a USB stick's would never open.
+  - is_external: false
+    is_luks_cleartext: false
+    automount: false
+
+notifications:
+  timeout: 10              # seconds
+  device_mounted: false    # (kawa-drives says these, in its own words)
+  device_unmounted: false
+  device_added: false
+  device_removed: false
+  device_unlocked: false
+  device_locked: false
+  job_failed: 10           # a drive that would not open: what failed, and why (a drive that
+                           # would not close: kawa-drives' eject says it, mako hides this one)
+
+notification_actions:
+  job_failed: []           # (no Retry button: open it again from the drives menu)

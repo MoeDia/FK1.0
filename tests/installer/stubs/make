@@ -1,0 +1,28 @@
+#!/bin/bash
+# make of the fake Fedora: dwl's build leaves a dwl that prints its version;
+# kawa-clipkeep's, kawa-saver's, kawa-lockmod's and kawa-rgb's (make -s -C DIR O=DIR) leave their binary; ble.sh's (make -C SRC install
+# INSDIR=DIR) its ble.sh in DIR (fake_blesh_install); btop's (make -C DIR) its bin/btop — $FKH/rc-make-NAME fails one
+. /usr/local/bin/_lib.sh
+fkh_log "$*"
+d="" o="" ins=""
+while (($#)); do case $1 in -C) d=$2; shift ;; O=*) o=${1#O=} ;; INSDIR=*) ins=${1#INSDIR=} ;; clean) exit 0 ;; esac; shift; done
+if [[ -n $ins && -f $d/ble.pp ]]; then
+  r=$(rcfor make-blesh 0); ((r == 0)) || { echo "make: *** [GNUmakefile:120: out/ble.sh] Error 1" >&2; exit "$r"; }
+  fake_blesh_install "$ins"; exit 0
+fi
+if [[ -n $o ]]; then
+  for t in kawa-clipkeep kawa-saver kawa-lockmod kawa-rgb; do
+    grep -qs "$t" "$o/Makefile" || continue
+    r=$(rcfor "make-$t" 0); ((r == 0)) || { echo "cc: error: $t.c: something" >&2; exit "$r"; }
+    printf '#!/bin/sh\n[ "$1" = -- ] && shift; exec "$@"\n' >"$o/$t"; chmod 755 "$o/$t"
+  done; exit 0
+fi
+if [[ $d == */btop ]]; then   # (btop's: bin/btop, ours by the commit after its version)
+  r=$(rcfor make-btop 0); ((r == 0)) || { echo "src/btop_draw.cpp: error: something" >&2; exit "$r"; }
+  mkdir -p "$d/bin"; printf '#!/bin/sh\necho "btop version: 1.4.7+6e39144"\n' >"$d/bin/btop"; chmod 755 "$d/bin/btop"; exit 0
+fi
+r=$(rcfor make-dwl 0); ((r == 0)) || exit "$r"
+w=/usr/local/lib/fedokawaii-wlroots-0.20/lib/libwlroots-0.20.so
+# (-s CMD: started — CMD runs, and its SIGTERM ends it cleanly, as the real one: verify's start test)
+[[ -n $d ]] && printf '#!/bin/sh\n# ldd: libxcb.so.1 => /usr/lib64/libxcb.so.1 (0x1)\n# ldd: libwlroots-0.20.so => %s (0x2)\n[ -f /var/lib/fkh/dwl-crash ] && exit 1\nif [ "$1" = -s ]; then trap "exit 0" TERM; sh -c "$2" & wait; exit 0; fi\necho "dwl 0.9"\n' "$w" >"$d/dwl" && chmod 755 "$d/dwl"
+exit 0

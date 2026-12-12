@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# kawa-share — what to share. xdg-desktop-portal-wlr runs it when an app starts a screen
+# share (Firefox's "Entire screen" or "Window", OBS, a video call): the choices arrive on
+# stdin, one per line, and the line printed back — unchanged — is shared; no answer (Esc)
+# cancels the share (exit 1). Lines look like (portal 0.8 and later; 0.7 sent a bare
+# screen name):
+#   Monitor: DP-1 Dell Inc. DELL U2720Q 1234
+#   Window: Weekly sync — Firefox (4f2a9c1e0b7d4e21a3c5f6b7d8e9f0a1)
+# — in brackets wlroots' own token for the window, not its app id. A single choice is taken
+# at once, without a question; several get the usual menu.
+# One share, one question. Firefox (any Chromium, Electron) asks the portal more than once for
+# one share: its own picker opens a session for the preview, then the share itself opens
+# another — they are meant to be joined by a restore token, which the portal gives for a
+# screen (XDPW_PERSIST_MODE, the portal's drop-in) but never for a window. So a choice made
+# here is remembered for 10 seconds ($XDG_RUNTIME_DIR/kawa-share.last: the time in µs, a tab,
+# the line): a request in that time that offers the same window (by its token — its title
+# may have changed) or the same screen (by name) is answered with it, without a menu. The
+# 10 seconds count from the choice; Esc forgets it. Every run adds a line to
+# ~/.cache/kawa-share.log: when, how it was answered (asked · remembered, and how long ago ·
+# one choice · cancelled · nothing offered), what was offered, what was shared.
+# No arguments (--help: this text).
+set -u
+case ${1:-} in
+  "") ;;
+  -h|--help) sed -n '2,/^set -u/{/^set -u/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
+  *) echo "usage: … | kawa-share   (xdg-desktop-portal-wlr runs it: the choices on stdin)" >&2; exit 2 ;;
+esac
+PATH="$HOME/.local/bin:$PATH"                       # (the portal starts it with systemd's PATH)
+export LC_ALL=C.UTF-8          # widths count characters, not bytes (the portal may set no locale)
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/icons.sh"
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/width.sh"
+MEM=${XDG_RUNTIME_DIR:?kawa-share: no XDG_RUNTIME_DIR (the portal runs in a systemd --user session)}/kawa-share.last
+LOG=$HOME/.cache/kawa-share.log
+TTL=10000000                                        # how long a choice is remembered (µs)
+now=${EPOCHREALTIME//[.,]/}
+mapfile -t lines
+
+# key LINE — what names a choice across requests: a window by its token, a screen by its name
+key() {
+  case $1 in
+    "Window: "*)  local t=${1##* (}; printf 'W %s' "${t%)}" ;;
+    "Monitor: "*) local n=${1#Monitor: }; printf 'M %s' "${n%% *}" ;;
+    *)            printf 'M %s' "$1" ;;                               # (0.7: a bare name)
+  esac
+}
+# done_ HOW [LINE] — the log's line (time, how, what was offered, what was shared), then LINE
+# printed for the portal (exit 0) or nothing (exit 1)
+done_() {
+  local s=0 w=0 l
+  for l in "${lines[@]}"; do if [[ $l == "Window: "* ]]; then ((++w)); else ((++s)); fi; done
+  [[ -d ${LOG%/*} ]] || mkdir -p "${LOG%/*}"
+  printf '%(%F %T)T.%s\t%s\tscreens %d, windows %d\t%s\n' "${now:0:-6}" "${now: -6:3}" "$1" \
+         "$s" "$w" "${2:--}" >>"$LOG"
+  if [[ -f $LOG ]] && (($(wc -l <"$LOG") > 1000)); then        # the last 500 runs are plenty for a report
+    tail -n 500 "$LOG" >"$LOG.new" && mv -f "$LOG.new" "$LOG"
+  fi
+  (($# > 1)) || exit 1
+  printf '%s\n' "$2"; exit 0
+}
+
+((${#lines[@]})) || done_ "nothing offered"
+((${#lines[@]} == 1)) && done_ "one choice" "${lines[0]}"
+
+# the choice made a moment ago, when this request offers it again
+if IFS= read -r rec 2>/dev/null <"$MEM"; then
+  then_=${rec%%$'\t'*} was=${rec#*$'\t'}
+  if [[ $then_ =~ ^[0-9]+$ ]] && ((now >= then_ && now - then_ <= TTL)); then
+    k=$(key "$was")
+    for l in "${lines[@]}"; do
+      [[ $(key "$l") == "$k" ]] || continue
+      printf -v ago '%d.%d' $(((now - then_) / 1000000)) $(((now - then_) / 100000 % 10))
+      done_ "remembered (${ago} s ago)" "$l"
+    done
+  else
+    rm -f "$MEM"
+  fi
+fi
+
+# each screen's current size, from wlr-randr: NAME → W×H
+declare -A size=()
+while read -r name wh; do size[$name]=$wh; done < <(wlr-randr 2>/dev/null | awk '
+  /^[^ ]/ { out = $1; next }
+  /^    [0-9]+x[0-9]+ px.*current/ { split($1, d, "x"); print out, d[1] "×" d[2] }')
+
+cut40() { cut_cols "$1" 40; }   # cut40 TEXT — TEXT in at most 40 columns of the menu (width.sh)
+# in the panel's line format (kawa-menu; docs/design-system.md): the link, share what?, a row a screen
+# (its name, its current size right-aligned) or a window (its title); line N + 1 is lines[N]
+rows=()
+line() { local IFS=$'\t'; rows+=("$*"); }
+line part "$ICON_LINK" "share what?"
+for l in "${lines[@]}"; do
+  case $l in
+    "Window: "*) t=${l#Window: }; a=${t##* (}; a=${a%)}; t=${t% (*}   # the title, without the token —
+                 # a window with no title: so it says, with the token's start to tell several apart
+                 [[ -z ${t// /} ]] && t="untitled window · ${a:0:6}"
+                 line row "$ICON_WINDOW" "$(cut40 "${t//[[:cntrl:]]/ }")" ;;
+    *)           n=${l#Monitor: }; n=${n%% *}                         # the screen's name
+                 line row "$ICON_PICTURE" "$n" "" "${size[$n]:-}" ;;
+  esac
+done
+if ! i=$(printf '%s\n' "${rows[@]}" | kawa-menu --index --select 1 \
+           --lines $(( ${#lines[@]} < 12 ? ${#lines[@]} : 12 ))); then
+  rm -f "$MEM"; done_ cancelled
+fi
+i=$((i - 1))
+now=${EPOCHREALTIME//[.,]/}                    # (the choice's own time: the menu may stay open long)
+printf '%s\t%s\n' "$now" "${lines[i]}" >"$MEM.new" && mv -f "$MEM.new" "$MEM"
+done_ asked "${lines[i]}"

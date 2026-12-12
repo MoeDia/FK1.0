@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""tools/regress/shots.py — what a kit shot shows, for the regression checks (tools/regress/*.sh):
+
+  shots.py popups SHOT…        each shot: its name, how many popups it shows, and their boxes —
+                               what is not the kit's flat ground under the bar, pooled 4×4 and
+                               dilated (a window's own parts one), its big pieces, those inside
+                               another merged
+  shots.py keys SHOT [X,Y,W,H] the keys a menu shows (its 1 px framed boxes one row high, two or
+                               more side by side): "X Y W H" each, left to right, in the region
+  shots.py centre SHOT X Y     the colour there: rrggbb
+  shots.py differ A B X,Y,W,H  whether the two shots differ in that region (exit 0) or not (1)
+  shots.py middle SHOT Y       the bar's middle group (the date's: ink around 960, gaps 40 px at
+                               most): its ink's left and right edge on row Y, and its centre ×2
+                               (whole numbers: 1920 = 960)
+  shots.py edges SHOT Y X0 X1  the first and the last pixel on row Y, between X0 and X1, that is
+                               not the ground (a frame's two hairlines), and their centre ×2
+  shots.py bar SHOT CSS        the bar measured (docs/design-system.md §8, the bar a window): its
+                               box, its ground, the stair corners, the screen round it, the ink's
+                               rows, then each piece of ink with its columns, rows and inks named
+                               by CSS's tokens (the theme's waybar.css)
+Exit 0 · 1 a check's own "no" (differ) · 2 misuse or an unreadable shot.
+"""
+import re
+import sys
+
+import numpy as np
+from PIL import Image
+
+GROUND = np.array([0x18, 0x17, 0x15])          # the kit's flat ground — the theme's own (tools/kit.sh):
+                                               # read from each shot as it is loaded (load)
+
+
+def load(f):
+    global GROUND
+    try:
+        a = np.asarray(Image.open(f).convert("RGB"), dtype=np.int16)
+    except OSError as e:
+        sys.exit(f"shots: {f}: {e}")
+    GROUND = a[1, 2].copy()        # (row 1, column 2: above the bar's tiles and left of its first)
+    return a
+
+
+def popups(f, top=40):
+    a = load(f)[top:]
+    m = np.abs(a - GROUND).max(axis=2) > 8
+    h, w = m.shape[0] // 4, m.shape[1] // 4
+    s = m[:h * 4, :w * 4].reshape(h, 4, w, 4).any(axis=(1, 3))
+    d = s.copy()
+    for dy in (-2, -1, 0, 1, 2):
+        for dx in (-2, -1, 0, 1, 2):
+            d |= np.roll(np.roll(s, dy, 0), dx, 1)
+    seen = np.zeros_like(d)
+    boxes = []
+    for y in range(h):
+        for x in range(w):
+            if d[y, x] and not seen[y, x]:
+                st, ys, xs = [(y, x)], [y, y], [x, x]
+                seen[y, x] = True
+                while st:
+                    cy, cx = st.pop()
+                    ys = [min(ys[0], cy), max(ys[1], cy)]
+                    xs = [min(xs[0], cx), max(xs[1], cx)]
+                    for ny, nx in ((cy + 1, cx), (cy - 1, cx), (cy, cx + 1), (cy, cx - 1)):
+                        if 0 <= ny < h and 0 <= nx < w and d[ny, nx] and not seen[ny, nx]:
+                            seen[ny, nx] = True
+                            st.append((ny, nx))
+                b = (xs[0] * 4, ys[0] * 4 + top, (xs[1] + 1) * 4, (ys[1] + 1) * 4 + top)
+                if b[2] - b[0] >= 150 and b[3] - b[1] >= 100:
+                    boxes.append(b)
+    return [b for b in boxes if not any(o != b and o[0] <= b[0] and o[1] <= b[1] and o[2] >= b[2] and o[3] >= b[3]
+                                        for o in boxes)]
+
+
+def keys(f, region=None):
+    """Framed boxes one row high (20 px), 40 px wide or more: a run of one colour (not the
+    ground) on a row, the same run 19 rows below, both ends' columns that colour between."""
+    a = load(f)
+    x0, y0, w, h = region or (0, 0, a.shape[1], a.shape[0])
+    sub = a[y0:y0 + h, x0:x0 + w]
+    found = []
+    for y in range(sub.shape[0] - 19):
+        top, bot = sub[y], sub[y + 19]
+        x = 0
+        while x < sub.shape[1]:
+            c = top[x]
+            run = 1
+            while x + run < sub.shape[1] and (top[x + run] == c).all():
+                run += 1
+            if (run >= 40 and np.abs(c - GROUND).max() > 8 and (bot[x:x + run] == c).all()
+                    and (sub[y:y + 20, x] == c).all() and (sub[y:y + 20, x + run - 1] == c).all()):
+                found.append((x0 + x, y0 + y, run, 20))
+            x += run
+    return sorted(set(found), key=lambda k: (k[1], k[0]))
+
+
+def bar(f, css):
+    """The bar as numbers (docs/design-system.md §8, the bar a window): its box, the ink's rows, the
+    stair corners, the ink between, the screen round it. CSS: the theme's waybar.css (its @define-color
+    tokens name each ink). Lines:
+      box X0 X1 Y0 Y1          the border (`rule`) all round: columns X0, X1, rows Y0, Y1 (else "box none")
+      ground TOKEN             the box's inside, its most common colour, by token (else rrggbb)
+      corners held|BAD         the stair of 4, 3, 2, 1 in `yellow`, a pixel inside the border, in each corner
+      outside N                pixels round the box that are not the screen's corner colour (0: no strip, no keyline)
+      rows R0 R1               the ink's first and last row inside the box (corners left out)
+      item X0 X1 R0 R1 TOKEN…  each piece of ink, left to right (a gap over 3 px apart), its inks by token"""
+    im = np.asarray(Image.open(f).convert("RGB")).astype(int)
+    tok = {}
+    for name, hx in re.findall(r"@define-color\s+([\w-]+)\s+#([0-9a-fA-F]{6})", open(css).read()):
+        tok.setdefault(tuple(int(hx[i:i + 2], 16) for i in (0, 2, 4)), name)
+    def name(c):
+        return tok.get(tuple(int(v) for v in c), "%02x%02x%02x" % tuple(int(v) for v in c))
+
+    def is_rule(a):
+        return (a == rule).all(axis=-1)
+
+    rule = next((c for c, n in tok.items() if n == "rule"), None)
+    rows = [y for y in range(im.shape[0]) if is_rule(im[y]).sum() > im.shape[1] // 2]
+    if rule is None or len(rows) < 2:
+        return ["box none"]
+    y0, y1 = rows[0], rows[-1]
+    cols = [x for x in range(im.shape[1]) if is_rule(im[y0:y1 + 1, x]).all()]
+    x0, x1 = cols[0], cols[-1]
+    out = [f"box {x0} {x1} {y0} {y1}"]
+    inside = im[y0 + 1:y1, x0 + 1:x1]
+    cs, n = np.unique(inside.reshape(-1, 3), axis=0, return_counts=True)
+    g = cs[n.argmax()]
+    out.append("ground " + name(g))
+    yellow = next((c for c, n in tok.items() if n == "yellow"), None)   # (the stair's ink is `yellow` by name, never `gold`: design-system §4)
+    stair = np.zeros((4, 4), bool)
+    for i, w in enumerate((4, 3, 2, 1)):
+        stair[i, :w] = True
+    ok = yellow is not None
+    for flip_y, flip_x in ((0, 0), (0, 1), (1, 0), (1, 1)):
+        ys = slice(y1 - 5, y1 - 1) if flip_y else slice(y0 + 2, y0 + 6)
+        xs = slice(x1 - 5, x1 - 1) if flip_x else slice(x0 + 2, x0 + 6)
+        want = stair[::-1 if flip_y else 1, ::-1 if flip_x else 1]
+        got = (im[ys, xs] == yellow).all(axis=-1) if ok else want
+        ring = np.ones((6, 6), bool)                               # (the pixel of air between it and the border)
+        ring[1:5, 1:5] = False
+        ry = slice(y1 - 6, y1) if flip_y else slice(y0 + 1, y0 + 7)
+        rx = slice(x1 - 6, x1) if flip_x else slice(x0 + 1, x0 + 7)
+        ok = ok and (got == want).all() and (im[ys, xs][~want] == g).all() and (im[ry, rx][ring] == g).all()
+    out.append("corners " + ("held" if ok else "BAD"))
+    corner = im[0, 0]
+    round_ = np.ones(im.shape[:2], bool)
+    round_[y0:y1 + 1, x0:x1 + 1] = False
+    out.append(f"outside {int((im[round_] != corner).any(axis=-1).sum())}")
+    ink = (inside != g).any(axis=-1)
+    ink[1:5, 1:5] = ink[1:5, -5:-1] = ink[-5:-1, 1:5] = ink[-5:-1, -5:-1] = False   # (the corners)
+    ys = np.nonzero(ink.any(axis=1))[0]
+    out.append(f"rows {ys[0] + y0 + 1} {ys[-1] + y0 + 1}" if len(ys) else "rows none")
+    xs = np.nonzero(ink.any(axis=0))[0]
+    runs = []
+    for x in xs:
+        if runs and x - runs[-1][1] <= 4:
+            runs[-1][1] = x
+        else:
+            runs.append([x, x])
+    for a, b in runs:
+        piece = inside[:, a:b + 1][ink[:, a:b + 1]]
+        r = np.nonzero(ink[:, a:b + 1].any(axis=1))[0]
+        inks = sorted({name(c) for c in piece})
+        out.append(f"item {a + x0 + 1} {b + x0 + 1} {r[0] + y0 + 1} {r[-1] + y0 + 1} " + " ".join(inks))
+    return out
+
+
+def main(argv):
+    if len(argv) < 3:
+        sys.exit(__doc__)
+    cmd = argv[1]
+    if cmd == "popups":
+        for f in argv[2:]:
+            b = popups(f)
+            print(f.rsplit("/", 1)[-1][:-4], len(b), " ".join(f"{x},{y},{x2 - x},{y2 - y}" for x, y, x2, y2 in b))
+    elif cmd == "keys":
+        reg = tuple(int(v) for v in argv[3].split(",")) if len(argv) > 3 else None
+        for k in keys(argv[2], reg):
+            print(*k)
+    elif cmd == "centre":
+        a = load(argv[2])
+        r, g, b = a[int(argv[4]), int(argv[3])]
+        print(f"{r:02x}{g:02x}{b:02x}")
+    elif cmd == "differ":
+        x, y, w, h = (int(v) for v in argv[4].split(","))
+        a, b = load(argv[2])[y:y + h, x:x + w], load(argv[3])[y:y + h, x:x + w]
+        return 0 if (a != b).any() else 1
+    elif cmd == "middle":
+        row = load(argv[2])[int(argv[3])]
+        ink = np.nonzero(np.abs(row - GROUND).max(axis=1) > 8)[0]
+        mid = [i for i in ink if 640 <= i < 1280]          # (the middle third: the date's group)
+        if not mid:
+            sys.exit("shots: no middle group on that row")
+        # (the group is the ink around 960 with no gap over 40 px: a long title's tile reaching into
+        # the middle third, 128 px or more away from the clock's rods, is not the clock)
+        k = min(range(len(mid)), key=lambda j: abs(mid[j] - 960))
+        a = b = k
+        while a > 0 and mid[a] - mid[a - 1] <= 40:
+            a -= 1
+        while b < len(mid) - 1 and mid[b + 1] - mid[b] <= 40:
+            b += 1
+        print(mid[a], mid[b], mid[a] + mid[b] + 1)
+    elif cmd == "edges":
+        row = load(argv[2])[int(argv[3])]
+        x0, x1 = int(argv[4]), int(argv[5])
+        ink = [i for i in np.nonzero(np.abs(row - GROUND).max(axis=1) > 8)[0] if x0 <= i < x1]
+        if not ink:
+            sys.exit("shots: nothing on that row")
+        print(ink[0], ink[-1], ink[0] + ink[-1] + 1)
+    elif cmd == "bar":
+        print("\n".join(bar(argv[2], argv[3])))
+    else:
+        sys.exit(__doc__)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

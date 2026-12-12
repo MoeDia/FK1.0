@@ -1,0 +1,837 @@
+#!/usr/bin/env bash
+# kawa-wallpaper             choose a wallpaper for the current theme (Super+W): a window of
+#                            one slot (S234.7) — the picture as the screen will show it, its
+#                            name under it; ← → change it in place; Enter sets it — drawn off
+#                            screen, then in place of the old one, at once (kawa-wash)
+#                            — Esc leaves everything as it was
+# kawa-wallpaper --restore   show the current theme's choice again (login, theme switch)
+# kawa-wallpaper --set C     show choice C and remember it (what the picker runs)
+# kawa-wallpaper --next      the next picture, when it is time: the picker's one setting (its key
+#                            r) says how often — kawa-state wallpaper-rotate off|1h|4h|daily; from
+#                            in what order, kawa-state wallpaper-order turn|shuffle (in turn,
+#                            unless set here); its timer looks every hour
+# kawa-wallpaper --rotate off|1h|4h|daily|cycle
+# kawa-wallpaper --order turn|shuffle|cycle      those settings (the picker's key r: the first)
+# kawa-wallpaper --pack      fetch the wallpaper pack, then draw it for the screen (theme.sh)
+# kawa-wallpaper --cache     draw whatever of the pack is not drawn yet, for every screen
+# kawa-wallpaper --cache-status   is everything drawn? (exit 1: not all of it)
+# (--tui, --preview C, --warm and --cache-one are the picker's and the cache's own parts)
+#
+# Each theme (dark, light) remembers its own wallpaper. The choices are:
+#   default   the desk's one solid colour (S206.1: C_DESK, the lock's, the screensaver's and the login's ground
+#             too), shown as a picture like any other
+#   the pack  the ten cards listed in ~/.local/share/fedokawaii/wallpapers.list, fetched from
+#             Wikimedia Commons (checked by SHA-256) and kept as they came.
+#   your own  anything in ~/.local/share/fedokawaii/wallpapers, on either theme
+# Every picture is shown at full quality on each monitor: scaled with a Lanczos filter (the
+# sharpest clean one) to cover the screen exactly, and cropped to it — from the middle, or
+# the side the list names (a picture whose subject is high up keeps its top). The pack's
+# pictures are all at least as large as a 1080p screen, so on one they are only ever reduced.
+#
+# Drawn ahead, so a change is instant (~/.cache/fedokawaii):
+#   wallpaper-screens/WxH/KEY.png   each picture at a screen's exact size: swaybg loads a
+#                                   1080p picture, never decodes a 4K one. The pack's are drawn
+#                                   when it is fetched, for the monitors there (asked of the
+#                                   session, or of the kernel before the first login), in
+#                                   parallel; a new screen size has them drawn once, in the
+#                                   background, after the wallpaper is up. The originals stay
+#                                   as they came: these are made again from them at any time
+#   wallpaper-previews/SCREEN-CELL-GROUND-framed/KEY.COLSxROWS.six
+#                                   the picker's preview of each, already a sixel at the
+#                                   window's exact size: showing one is a cat
+# Pictures are drawn as they are: nothing is laid over them for the bar (the bar is a window with its own ground).
+# KEY is the picture's name, the first 16 hex digits of its SHA-256 (the list's, for the pack;
+# your own are read once and remembered by size and time in wallpaper-sums) and its crop.
+#
+# Exit: 0 done (or the picker closed) · 1 could not · 2 wrong use.
+set -u
+T0=${EPOCHREALTIME/[.,]/}
+# ImageMagick reads format names and options case-blind by the locale: in Turkish, "tile:"
+# and -resize lose their "i" (kawa-sixel and kawa-clip do the same)
+magick() { LC_ALL=C command magick "$@"; }
+case ${1:-} in -h|--help) sed -n '2,/^set -u/{/^set -u/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;; esac
+WIN_COLS=98 WIN_ROWS=33     # the picker's window (kawa-term --float 98x33): below
+# Super+W: the picker window at once, before anything else is read (a second press while it
+# is open closes it, as fast: kawa-term --float --once). 98 × 33, an odd height (centred to the pixel): the heading,
+# the slot of 96 × 28 cells (at 10 × 20, a 1080p picture at half its size, 960 × 540: a whole factor, crisp), a row
+# of air, the name's line, a row of air, the setting's line.
+# What was picked is put up once the window has closed (menu, below)
+if [[ ${1:-menu} == menu ]]; then
+  export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$UID}
+  [[ -d $XDG_RUNTIME_DIR && -w $XDG_RUNTIME_DIR ]] \
+    || { echo "kawa-wallpaper: no runtime folder $XDG_RUNTIME_DIR (not logged in to the desktop?)" >&2; exit 1; }
+  pick=$(mktemp "$XDG_RUNTIME_DIR/kawa-wallpaper.XXXXXX") || exit 1
+  trap 'rm -f "$pick"' EXIT
+  kawa-term --float --once wallpaper wallpaper "${WIN_COLS}x$WIN_ROWS" -- "$0" --tui "$pick" || exit 0
+fi
+WALLPAPER_DIR=$HOME/.local/share/fedokawaii/wallpapers
+TK=${KAWA_TOOLKIT:-/usr/local/lib/fedokawaii}    # (the desktop's own pictures come with it; the tests point it elsewhere)
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/env"
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/icons.sh"
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/screen.sh"
+case ${1:-menu} in
+  --restore|--set)   # (the session's runtime folder: also found from a shell without it)
+    export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$UID}
+    [[ -d $XDG_RUNTIME_DIR && -w $XDG_RUNTIME_DIR ]] \
+      || { echo "kawa-wallpaper: no runtime folder $XDG_RUNTIME_DIR (not logged in to the desktop?)" >&2; exit 1; } ;;
+esac
+# One change at a time: two quick theme switches start two of these, and the later one
+# must win. So a change waits for the lock first, then reads which theme is current.
+if [[ ${1:-} == --restore || ${1:-} == --set ]]; then
+  # (checked first: without swaybg the picture on screen must not be taken down)
+  command -v swaybg >/dev/null || { echo "kawa-wallpaper: swaybg is not installed (sudo dnf install swaybg)" >&2; exit 1; }
+  exec 8>"$XDG_RUNTIME_DIR/kawa-wallpaper.lock"
+  flock -w 30 8 || exit 1
+fi
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/current/colors.sh"
+SHARE=$HOME/.local/share/fedokawaii
+PACK=$SHARE/wallpapers LIST=$SHARE/wallpapers.list    # the pack: PACK/THEME/NAME.src, as fetched
+STATE_DIR=$HOME/.local/state/fedokawaii CACHE=$HOME/.cache/fedokawaii
+SCREENS=$CACHE/wallpaper-screens PREVIEWS=$CACHE/wallpaper-previews SUMS=$CACHE/wallpaper-sums
+GEOMETRY=$CACHE/wallpaper-previews/geometry          # the picker's last preview area: "CELL COLSxROWS"
+PACK_TMP=""
+mkdir -p "$WALLPAPER_DIR" "$STATE_DIR" "$SCREENS" "$PREVIEWS"
+# (the strip of the bar, retired 17 Nov 2026: pictures drawn with it, its tile and its masks, go once)
+if [[ -e $SCREENS/.bar-strip ]]; then rm -f -- "$SCREENS"/*/*.png "$SCREENS"/*/.bar-mask "$SCREENS/.bar-strip"; fi
+
+outputs() {   # "NAME WxH" for every enabled output, as it stands (a turned screen: H×W)
+  wlr-randr 2>/dev/null | awk '
+    function flush() { if (out != "" && on && size != "") {
+        if (turned) { split(size, d, "x"); size = d[2] "x" d[1] }
+        print out, size } }
+    /^[^ ]/ { flush(); out = $1; on = 0; size = ""; turned = 0; next }
+    /^  Enabled: yes/ { on = 1 }
+    /^  Transform: (90|270|flipped-90|flipped-270)$/ { turned = 1 }
+    /^    [0-9]+x[0-9]+ px.*current/ { size = $1 }    # (a custom mode may have no refresh rate)
+    END { flush() }'
+}
+screen_sizes() {   # every screen size to draw for, the first screen's first: the session's
+  # outputs; with no session (theme.sh before the first login), each connected monitor's
+  # preferred mode as the kernel reads it from the monitor — the mode kawa-display sets
+  local s m o seen=" "
+  o=$(outputs)
+  { if [[ -n $o ]]; then awk '{ print $2 }' <<<"$o"
+    else
+      for s in "${KAWA_SYSFS:-/sys}"/class/drm/card*-*/status; do   # (the tests: a made-up one)
+        [[ -r $s && $(<"$s") == connected ]] || continue
+        { read -r m <"${s%/status}/modes"; } 2>/dev/null && [[ $m =~ ^[0-9]+x[0-9]+ ]] && echo "${BASH_REMATCH[0]}"
+      done
+    fi; } | while read -r m; do [[ $seen == *" $m "* ]] || { seen+="$m "; echo "$m"; }; done
+}
+
+# ── the list and the pictures' keys ───────────────────────────────────────────────────
+declare -A L_CROP=() L_SUM=() L_PAIR=()
+L_NAMES=()
+read_list() {   # read_list THEME — that theme's part of the list (L_NAMES, L_CROP, L_SUM, L_PAIR)
+  local mode name pair crop sum rest
+  L_CROP=() L_SUM=() L_PAIR=() L_NAMES=()
+  [[ -r $LIST ]] || return 0
+  while read -r mode name pair crop sum rest; do
+    [[ $mode == "$1" ]] || continue
+    L_NAMES+=("$name"); L_CROP[$name]=$crop L_SUM[$name]=$sum L_PAIR[$name]=$pair
+  done <"$LIST"
+}
+read_list "$THEME"
+
+safe_name() {   # safe_name FILE → its name without the extension, in letters a cache file may have
+  local LC_ALL=C b=${1##*/}
+  b=${b%.*}; b=${b//[^A-Za-z0-9_-]/_}
+  printf '%s' "${b:0:40}"
+}
+own_key() {   # own_key FILE → KEY of a picture of your own (its SHA-256 read once: wallpaper-sums)
+  local f=$1 st line sum=""
+  st=$(stat -L -c '%s %Y' -- "$f" 2>/dev/null) || return 1
+  if [[ $f != *$'\n'* && -r $SUMS ]]; then
+    while IFS= read -r line; do
+      [[ ${line:0:${#st}+1} == "$st " && ${line:${#st}+66} == "$f" ]] && sum=${line:${#st}+1:64}
+    done <"$SUMS"
+  fi
+  if [[ -z $sum ]]; then
+    sum=$(sha256sum <"$f" 2>/dev/null) || return 1; sum=${sum%% *}
+    [[ $f != *$'\n'* ]] && printf '%s %s %s\n' "$st" "$sum" "$f" >>"$SUMS"
+  fi
+  printf '%s.%s.center-%s' "$(safe_name "$f")" "${sum:0:16}" "$THEME"
+}
+
+resolve() {   # resolve CHOICE → pack:NAME, a file, or "desk" (what "default" is: the desk's solid colour)
+  if [[ $1 == default ]]; then printf desk; else printf '%s' "$1"; fi
+}
+SRC="" GRAV="" KEY=""
+source_of() {   # source_of pack:NAME|FILE → SRC, the picture file, GRAV, its crop side, and KEY
+  # (set, not printed: a name of yours may hold a tab or a line break)
+  local n
+  case $1 in
+    desk)   # (a picture of 16 × 9 pixels, each a ninth of the screen's height: cover enlarges it whole)
+            SRC=$SCREENS/desk-$C_DESK.png GRAV=center KEY=desk-$C_DESK
+            [[ -s $SRC ]] || { magick -size 16x9 "xc:#$C_DESK" "PNG24:$SRC.$$.tmp" && mv -f "$SRC.$$.tmp" "$SRC"; } ;;
+    pack:*) n=${1#pack:}
+            [[ -n ${L_SUM[$n]:-} ]] || return 1          # (no longer in the list: retired)
+            SRC=$PACK/$THEME/$n.src GRAV=${L_CROP[$n]} KEY=$n.${L_SUM[$n]:0:16}.${L_CROP[$n]}
+            [[ $GRAV == fit ]] && KEY+=-$(ground_of "$THEME" DESK)     # (a fitted picture sits on the theme's desk: one drawing a theme)
+            [[ -s $SRC ]] ;;
+    *)      SRC=$1 GRAV=center; [[ -f $SRC ]] && KEY=$(own_key "$SRC") ;;
+  esac
+}
+
+cover() {   # cover WxH → SRC reduced to cover WxH and cropped to it (drawn once)
+  # Lanczos, in linear light (the colours mix as light does: no darkened edges). A picture
+  # smaller than the screen is pixel art:
+  # enlarged by the smallest whole number that covers it, each pixel a square of the screen's
+  # (3 × 3 at 1080p), never smoothed. A picture replaced under the same name since (newer than
+  # its drawing) is drawn again
+  local w=${1%x*} h=${1#*x} out=$SCREENS/$1/$KEY.png sw=0 sh=0 k fit grav=$GRAV
+  local -a onto=()
+  if [[ ! -s $out || $SRC -nt $out ]]; then
+    mkdir -p "${out%/*}"
+    read -r sw sh < <(magick "${SRC}[0]" -format '%w %h\n' info: 2>/dev/null)
+    if [[ $GRAV == fit ]]; then
+      # a whole picture on the theme's desk colour (a card, a print: nothing cut, nothing repainted), at the
+      # largest whole factor that fits — enlarged k times, or reduced to a 1/k — and centred
+      onto=(-background "#$(ground_of "$THEME" DESK)") || return 1
+      if ((sw <= w && sh <= h)); then
+        k=$(( w / sw )); (( h / sh < k )) && k=$(( h / sh ))
+        fit=(-colorspace RGB -filter Lanczos -resize "$((sw * k))x$((sh * k))!" -colorspace sRGB)
+      else
+        k=$(( (sw + w - 1) / w )); (( (sh + h - 1) / h > k )) && k=$(( (sh + h - 1) / h ))
+        fit=(-colorspace RGB -filter Lanczos -resize "$(( (sw + k / 2) / k ))x$(( (sh + k / 2) / k ))!" -colorspace sRGB)
+      fi
+      grav=center
+    elif ((sw > 0 && sh > 0 && sw < w && sh < h)); then
+      k=$(( (w + sw - 1) / sw )); (( (h + sh - 1) / sh > k )) && k=$(( (h + sh - 1) / sh ))
+      fit=(-filter point -resize "$((sw * k))x$((sh * k))!")
+    else
+      fit=(-colorspace RGB -filter Lanczos -resize "${w}x${h}^" -colorspace sRGB)
+    fi
+    magick "${SRC}[0]" -auto-orient "${fit[@]}" "${onto[@]}" -gravity "$grav" -extent "${w}x${h}" -strip "PNG24:$out.$BASHPID.tmp" 2>/dev/null \
+      && mv -f "$out.$BASHPID.tmp" "$out" || { rm -f "$out.$BASHPID.tmp"; return 1; }
+  fi
+  printf '%s' "$out"
+}
+
+# ── on screen ─────────────────────────────────────────────────────────────────────────
+# The new swaybg is started with the old one still up, and the old one goes only once the
+# new one has drawn: never a bare moment between, and a change that returns is on screen
+# (kawa-theme waits for --restore: its switch is over when the new wallpaper is up).
+# "Drawn" is read from outside, whatever swaybg loads pictures with (cairo, gdk-pixbuf, or
+# glycin's sandboxed loaders): each picture is handed over as a copy of its own in the
+# runtime folder, which nothing else reads — so when every copy that was opened is closed
+# again, and swaybg sits waiting on the compositor (in poll), its frame is committed. One
+# frame later the old one is closed. 3 s with no frame: the new one goes, the old one stays.
+# shellcheck disable=SC2016  # python, not shell
+SWAP_PY='
+import ctypes, os, select, signal, struct, subprocess, sys, time
+a = sys.argv[1:]
+n = int(a[0]); pics = a[1:1 + n]; a = a[1 + n:]
+m = int(a[0]); old = [int(p) for p in a[1:1 + m]]; cmd = a[1 + m:]
+libc = ctypes.CDLL(None, use_errno=True)
+IN_CLOSE_NOWRITE, IN_OPEN = 0x10, 0x20
+fd = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+if fd < 0:
+    sys.exit(1)
+seen = {}
+for f in pics:
+    wd = libc.inotify_add_watch(fd, os.fsencode(f), IN_OPEN | IN_CLOSE_NOWRITE)
+    if wd < 0:
+        sys.exit(1)
+    seen[wd] = [0, 0]
+try:
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+except OSError:
+    sys.exit(1)
+def waiting():
+    try:
+        with open("/proc/%d/wchan" % p.pid) as w:
+            return "poll" in w.read()
+    except OSError:
+        return False
+watch = select.poll(); watch.register(fd, select.POLLIN)
+end = time.monotonic() + 3; calm = 0
+while time.monotonic() < end:
+    if p.poll() is not None:
+        sys.exit(1)                                   # it ended: the old one stays
+    watch.poll(2)
+    try:
+        buf = os.read(fd, 65536)
+    except BlockingIOError:
+        buf = b""
+    i = 0
+    while i + 16 <= len(buf):
+        wd, mask, _, ln = struct.unpack_from("iIII", buf, i); i += 16 + ln
+        if wd in seen:
+            seen[wd][0 if mask & IN_OPEN else 1] += 1
+    done = all(o and c >= o for o, c in seen.values())
+    calm = calm + 1 if done and waiting() else 0
+    if calm >= 2:
+        time.sleep(0.017)                             # one frame: the compositor shows it
+        for q in old:
+            try:
+                os.kill(q, signal.SIGTERM)
+            except OSError:
+                pass
+        print(p.pid)
+        sys.exit(0)
+p.kill()
+sys.exit(1)
+'
+ours() {   # this display's swaybg: the same runtime folder and display (another session's — a
+  # nested or headless dwl, a second login — is never taken down)
+  local p e
+  for p in $(pgrep -x -u "$UID" swaybg); do
+    e=$'\n'$(tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null)$'\n' || continue
+    [[ $e == *$'\nXDG_RUNTIME_DIR='"$XDG_RUNTIME_DIR"$'\n'* ]] || continue
+    if [[ -n ${WAYLAND_DISPLAY:-} ]]; then [[ $e == *$'\nWAYLAND_DISPLAY='"$WAYLAND_DISPLAY"$'\n'* ]] || continue
+    else [[ $e != *$'\nWAYLAND_DISPLAY='* ]] || continue; fi
+    echo "$p"
+  done
+}
+show() {   # show [-o NAME] -i PICTURE -m fill … — swaybg's arguments; the new one up, then the old one gone
+  local run=$XDG_RUNTIME_DIR/kawa-wallpaper a=() pics=() old=() f n=0 k
+  local -A copy=()
+  mkdir -p "$run" || return 1
+  while (($#)); do
+    if [[ $1 == -i ]]; then
+      if [[ -z ${copy[$2]:-} ]]; then
+        f=$run/${EPOCHREALTIME/[.,]/}-$((n++)).png
+        cp -f -- "$2" "$f" || { rm -f "${pics[@]}"; return 1; }
+        copy[$2]=$f; pics+=("$f")
+      fi
+      a+=(-i "${copy[$2]}"); shift 2
+    else a+=("$1"); shift; fi
+  done
+  mapfile -t old < <(ours)
+  if ! python3 -I -S -c "$SWAP_PY" "${#pics[@]}" "${pics[@]}" "${#old[@]}" "${old[@]}" \
+         swaybg -c "#$C_GROUND" "${a[@]}" >/dev/null 2>&1 7>&- 8>&- 9>&-; then
+    rm -f "${pics[@]}"; return 1
+  fi
+  # the copies the old ones showed
+  for f in "$run"/*.png; do
+    for k in "${pics[@]}"; do [[ $f == "$k" ]] && continue 2; done
+    rm -f "$f"
+  done
+  return 0
+}
+ground() {   # only the desk's colour, with no monitor to ask about: its picture, stretched
+  source_of desk || return 1
+  show -i "$SRC" -m fill
+}
+apply() {   # apply CHOICE — default | pack:NAME | /path/to/file; 1: no such picture now
+  local args=() name size img
+  source_of "$(resolve "$1")" || return 1
+  # every screen there now, drawn at its exact size
+  while read -r name size; do
+    img=$(cover "$size") || return 1
+    args+=(-o "$name" -i "$img" -m fill)       # (already its exact size: shown 1:1)
+  done < <(outputs)
+  ((${#args[@]})) || { ground; return; }      # (no monitor to ask about: the desk's colour)
+  show "${args[@]}" || return                 # (a picture not shown is not the choice saved)
+}
+took() {   # took WHAT — how long a change took, from the start, in ~/.cache/fedokawaii/wallpaper.log
+  local log=$CACHE/wallpaper.log
+  printf '%(%F %T)T kawa-wallpaper: %s on screen in %d ms\n' -1 "$1" $(( (${EPOCHREALTIME/[.,]/} - T0) / 1000 )) >>"$log" 2>/dev/null
+  { (($(wc -l <"$log") >= 400)) && tail -n 200 "$log" >"$log.$$" && mv -f "$log.$$" "$log"; } </dev/null >/dev/null 2>&1 7>&- 8>&- 9>&- &
+  return 0
+}
+behind() {   # what is not drawn yet for these screens, drawn in the background (once at a time)
+  setsid "$0" --cache --background </dev/null >/dev/null 2>&1 7>&- 8>&- 9>&- &
+}
+
+renamed() {   # renamed — what was kept under a name the list has renamed since (wallpaper-renames.tsv: old, new): the
+  # picture and the choice saved for each theme move to the new name, so nothing is fetched again and no choice is lost
+  local old new m f
+  [[ -r ${LIST%/*}/wallpaper-renames.tsv ]] || return 0
+  while IFS=$'\t' read -r old new; do
+    [[ -z $old || $old == "#"* ]] && continue
+    for m in dark light; do
+      [[ -e $PACK/$m/$old.src && ! -e $PACK/$m/$new.src ]] && mv -f -- "$PACK/$m/$old.src" "$PACK/$m/$new.src"
+      f=$STATE_DIR/wallpaper-$m
+      [[ $(cat "$f" 2>/dev/null) == "pack:$old" ]] && { printf 'pack:%s\n' "$new" >"$f.$$" && mv -f "$f.$$" "$f"; }
+    done
+  done <"${LIST%/*}/wallpaper-renames.tsv"
+  return 0
+}
+
+pack() {   # download and check every pack picture not here as listed; it is kept as it came
+  local mode name pair crop sum url _ tmp out rc host n=0 have=0 fail=0 offline=0 untried=0
+  [[ -r $LIST ]] || { echo "kawa-wallpaper: $LIST is missing (run theme.sh)" >&2; return 1; }
+  renamed
+  tmp=$(mktemp -d) || return 1
+  PACK_TMP=$tmp; trap 'rm -rf "$PACK_TMP"' EXIT        # (stopped half way: nothing left behind)
+  local -a todo=()       # "MODE NAME SUM URL" of every picture not here as listed
+  while read -r mode name pair crop sum url _; do
+    [[ $mode == dark || $mode == light ]] || continue          # comments and blank lines
+    out="$PACK/$mode/$name.src"
+    # (here only as the list names it: one rebuilt under the same name — the toolkit's own —
+    # comes again, and goes if it cannot: cover() would draw it under the new one's name)
+    if [[ -s $out ]]; then
+      [[ $(sha256sum <"$out") == "$sum "* ]] && { have=$((have + 1)); continue; }
+      rm -f -- "$out"
+    fi
+    todo+=("$mode $name $sum $url")
+  done <"$LIST"
+  # six at a time (one connection each to the same host: 216 one after another took 167 s).
+  # Three in a row that found no way there (no network, its name not found, no answer) and the
+  # rest are left for the next run — curl retries each one, so offline the whole list would
+  # take minutes; the count runs over a batch's results in list order
+  local i j batch=6 cnt=${#todo[@]} line
+  for ((i = 0; i < cnt; i += batch)); do
+    if ((offline >= 3)); then fail=$((fail + cnt - i)) untried=$((untried + cnt - i)); break; fi
+    for ((j = i; j < i + batch && j < cnt; j++)); do
+      read -r mode name sum url <<<"${todo[j]}"
+      mkdir -p "$PACK/$mode"
+      # (a picture of the toolkit — "toolkit:PATH", none ships now — is copied and checked as a download is)
+      if [[ $url == toolkit:* ]]; then ( cp -- "$TK/${url#toolkit:}" "$tmp/$j.src" 2>/dev/null; echo $? >"$tmp/$j.rc" ) &
+      else ( curl -fsSL --proto '=https' --retry 2 --max-time 180 -o "$tmp/$j.src" "$url" 2>/dev/null; echo $? >"$tmp/$j.rc" ) &
+      fi
+    done
+    wait
+    for ((j = i; j < i + batch && j < cnt; j++)); do
+      read -r mode name sum url <<<"${todo[j]}"; out="$PACK/$mode/$name.src"
+      rc=$(<"$tmp/$j.rc")
+      # (a picture ImageMagick cannot read is refused too: a page in its place, say)
+      if ((rc == 0)) && [[ $(sha256sum "$tmp/$j.src") == "$sum "* ]] \
+         && magick "$tmp/$j.src[0]" -format %w info: >/dev/null 2>&1 \
+         && mv -f "$tmp/$j.src" "$out.tmp" && mv -f "$out.tmp" "$out"; then
+        n=$((n + 1)) offline=0
+      else
+        fail=$((fail + 1)); rm -f "$out.tmp"
+        case $rc in 5|6|7|28|35|56) offline=$((offline + 1)) host=${url#*://} ;; *) offline=0 ;; esac
+        echo "kawa-wallpaper: could not fetch or draw '$name' ($url): check the link and your connection, then run it again" >&2
+      fi
+      rm -f "$tmp/$j.src"
+    done
+  done
+  rm -rf "$tmp"
+  ((untried)) && echo "kawa-wallpaper: no connection to ${host%%/*} — $untried more not tried" >&2
+  # pictures the list no longer names go — and every file of the pack before this one (its
+  # small redrawn copies, NAME.png); their drawings go with the cache's next tidy (--cache)
+  local keep=() f gone=0
+  mapfile -t keep < <(awk '$1 == "dark" || $1 == "light" { print $1 "/" $2 ".src" }' "$LIST")
+  if ((${#keep[@]})); then
+    for f in "$PACK"/dark/* "$PACK"/light/*; do
+      [[ -e $f ]] || continue
+      [[ " ${keep[*]} " == *" ${f#"$PACK"/} "* ]] && continue
+      rm -f "$f" && gone=$((gone + 1))
+    done
+  fi
+  f="wallpaper pack: $n fetched, $have already here, $fail failed"; ((gone)) && f+=", $gone retired"
+  echo "$f"
+  ((fail == 0))
+}
+
+# ── the cache, drawn ahead ───────────────────────────────────────────────────────────
+ground_of() {   # ground_of THEME [NAME] → its ground colour, or NAME's (RRGGBB)
+  local g; g=$(sed -n "s/^C_${2:-GROUND}=\\([0-9a-fA-F]\\{6\\}\\).*/\\1/p" "$HOME/.config/fedokawaii/themes/$1/colors.sh" 2>/dev/null)
+  [[ -n $g ]] && printf '%s' "$g"
+}
+geometry() {   # geometry → "CELL COLSxROWS" of the picker's preview area, as last measured
+  local g; { read -r g <"$GEOMETRY"; } 2>/dev/null && [[ $g =~ ^[0-9]+x[0-9]+\ [0-9]+x[0-9]+$ ]] && printf '%s' "$g"
+}
+preview_path() {   # preview_path SCREEN CELL COLSxROWS GROUND → the sixel's file for KEY
+  printf '%s/%s-%s-%s-framed/%s.%s.six' "$PREVIEWS" "$1" "$2" "$4" "$KEY" "$3"
+}
+make_preview() {   # make_preview SCREEN CELL COLSxROWS → KEY's sixel there (from its drawing)
+  # The picture as the screen shows it (its drawing for the first screen), reduced by a
+  # whole factor to fit the window's preview area, centred in it (a sixel picture starts at
+  # the area's top-left corner: the margin is drawn as nothing, so the terminal's own
+  # background shows — kawa-sixel), and clear of its last line (a picture touching it would
+  # scroll the window: fzf #2544); its outermost pixels a hairline in the faint ink: a screen, even where it
+  # shows one colour only, close to the window's own
+  local s=$1 cell=$2 area=$3 w h aw ah bw bh n m pw ph lp tp screen out
+  # (centred between what is above the pane and the window's hairline: the pane's own height and foot's 20 px
+  # under it (S233: no margin of fzf's). The pane's first line is an empty one, written at once — over a pane that has
+  # said nothing for half a second fzf writes "Loading .." in a block of its own —, the picture starts under it)
+  w=${s%x*} h=${s#*x}
+  aw=$(( ${area%x*} * ${cell%x*} )) ah=$(( ${area#*x} * ${cell#*x} ))   # the area
+  bw=$aw bh=$((ah - ${cell#*x}))                                         # what the picture may fill
+  ((bw > 0 && bh > 0)) || return 1
+  n=$(( (w + bw - 1) / bw )) m=$(( (h + bh - 1) / bh )); ((m > n)) && n=$m; ((n < 1)) && n=1
+  pw=$((w / n)) ph=$((h / n))
+  ((pw > 0 && ph > 0)) || return 1
+  lp=$(( (aw - pw) / 2 )) tp=$(( (ah + 20 - ph) / 2 )); ((tp > bh - ph)) && tp=$((bh - ph)); ((tp < ${cell#*x})) && tp=${cell#*x}
+  out=$(preview_path "$s" "$cell" "$area" "$C_GROUND")
+  [[ -s $out && ! $SRC -nt $out ]] && { printf '%s' "$out"; return 0; }
+  screen=$(cover "$s") || return 1
+  mkdir -p "${out%/*}"
+  { magick "$screen" -filter Lanczos -resize "${pw}x${ph}!" \
+      -fill none -stroke "#$C_FAINT" -strokewidth 1 +antialias -draw "rectangle 0,0 $((pw - 1)),$((ph - 1))" -stroke none \
+      -background "#$C_GROUND" -gravity southeast -extent "$((lp + pw))x$((tp - ${cell#*x} + ph))" ppm:- 2>/dev/null \
+      | kawa-sixel "$C_GROUND" && printf '\n'; } >"$out.$BASHPID.tmp" && mv -f "$out.$BASHPID.tmp" "$out" \
+    || { rm -f "$out.$BASHPID.tmp"; return 1; }
+  printf '%s' "$out"
+}
+cache_one() {   # cache_one "SIZE…" "GEOMETRY" "THEME NAME" — one pack picture: every screen, its preview
+  local sizes=$1 geo=$2 mode=${3%% *} name=${3#* } s
+  THEME=$mode C_GROUND=$(ground_of "$mode") || return 1
+  C_FAINT=$(ground_of "$mode" FAINT) || return 1
+  read_list "$mode"
+  source_of "pack:$name" || return 1
+  for s in $sizes; do cover "$s" >/dev/null || return 1; done
+  [[ -z $geo ]] || make_preview "${sizes%% *}" "${geo% *}" "${geo#* }" >/dev/null
+}
+CS_SIZES=() CS_GEO="" CS_TODO=() CS_ALL=0
+cache_scan() {   # what the cache should hold now, and what of it is missing (CS_TODO: "THEME NAME")
+  local mode name s g need
+  mapfile -t CS_SIZES < <(screen_sizes)
+  CS_GEO=$(geometry) CS_TODO=() CS_ALL=0
+  for mode in dark light; do
+    read_list "$mode"; THEME=$mode; g=$(ground_of "$mode")
+    for name in "${L_NAMES[@]}"; do
+      source_of "pack:$name" || continue
+      CS_ALL=$((CS_ALL + 1)) need=0
+      for s in "${CS_SIZES[@]}"; do
+        [[ -s $SCREENS/$s/$KEY.png && ! $SRC -nt $SCREENS/$s/$KEY.png ]] || need=1
+      done
+      if [[ -n $CS_GEO && ${#CS_SIZES[@]} -gt 0 ]]; then
+        s=$(preview_path "${CS_SIZES[0]}" "${CS_GEO% *}" "${CS_GEO#* }" "$g")
+        [[ -s $s && ! $SRC -nt $s ]] || need=1
+      fi
+      ((need)) && CS_TODO+=("$mode $name")
+    done
+  done
+  # shellcheck source=/dev/null
+  . "$HOME/.config/fedokawaii/current/colors.sh"; read_list "$THEME"
+}
+tidy() {   # drawings of pictures no longer there (retired from the pack, your own deleted or
+  # changed), screen sizes and preview areas unused for a month, and half-made files go. Only
+  # what is older than this tidy: a picture of yours being set right now keeps its drawing
+  local -A want=() sz=()
+  local mode name d f k s p line kept=() now=$CACHE/wallpaper-tidy
+  : >"$now"
+  for mode in dark light; do
+    read_list "$mode"
+    for name in "${L_NAMES[@]}"; do
+      k=$name.${L_SUM[$name]:0:16}.${L_CROP[$name]}; [[ ${L_CROP[$name]} == fit ]] && k+=-$(ground_of "$mode" DESK)
+      want[$k]=1
+    done
+    d=$(sed -n 's/^C_DESK=\([0-9a-f]\{6\}\).*/\1/p' "$HOME/.config/fedokawaii/themes/$mode/colors.sh" 2>/dev/null)
+    [[ -n $d ]] && want[desk-$d]=1                 # (the default: the desk's colour, each theme's)
+  done
+  if [[ -r $SUMS ]]; then      # your own: those still there, unchanged (the rest forgotten)
+    while IFS= read -r line; do
+      [[ $line =~ ^([0-9]+)\ ([0-9]+)\ ([0-9a-f]{64})\ (.+)$ ]] || continue
+      p=${BASH_REMATCH[4]}
+      [[ $(stat -L -c '%s %Y' -- "$p" 2>/dev/null) == "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}" ]] || continue
+      for k in dark light; do want[$(safe_name "$p").${BASH_REMATCH[3]:0:16}.center-$k]=1; done; kept+=("$line")
+    done <"$SUMS"
+    { ((${#kept[@]} == 0)) || printf '%s\n' "${kept[@]}"; } >"$SUMS.$$" && mv -f "$SUMS.$$" "$SUMS"
+  fi
+  for s in "${CS_SIZES[@]}"; do sz[$s]=1; done
+  for d in "$SCREENS"/*/; do
+    d=${d%/}; [[ -d $d ]] || continue
+    if [[ -z ${sz[${d##*/}]:-} ]] && [[ -n $(find "$d" -maxdepth 0 -mtime +30 2>/dev/null) ]]; then rm -rf "$d"; continue; fi
+    for f in "$d"/*.png; do
+      [[ -e $f && $f -ot $now ]] || continue
+      k=${f##*/}; k=${k%.png}
+      [[ -n ${want[$k]:-} ]] || rm -f "$f"
+    done
+  done
+  for d in "$PREVIEWS"/*/; do      # (SCREEN-CELL-GROUND-framed: the one the picker uses now stays)
+    d=${d%/}; [[ -d $d ]] || continue
+    if [[ ${d##*/} != "${CS_SIZES[0]:-}-${CS_GEO%% *}-"* ]] && [[ -n $(find "$d" -maxdepth 0 -mtime +30 2>/dev/null) ]]; then
+      rm -rf "$d"; continue
+    fi
+    for f in "$d"/*.six; do
+      [[ -e $f && $f -ot $now ]] || continue
+      k=${f##*/}; k=${k%.six}; k=${k%.*}
+      [[ -n ${want[$k]:-} ]] || rm -f "$f"
+    done
+  done
+  find "$SCREENS" "$PREVIEWS" -name '*.tmp' -mmin +1 -delete 2>/dev/null
+  # shellcheck source=/dev/null
+  . "$HOME/.config/fedokawaii/current/colors.sh"; read_list "$THEME"
+  return 0
+}
+jobs_n() {   # how many pictures to draw at once: every core, as memory allows (a 8K picture
+  # takes some 600 MB while it is drawn)
+  local n mem
+  n=$(nproc 2>/dev/null) || n=1
+  mem=$(awk '/^MemAvailable:/ { print int($2 / 1024 / 600) }' /proc/meminfo 2>/dev/null)
+  [[ $mem =~ ^[0-9]+$ ]] && ((mem < n)) && n=$mem
+  ((n < 1)) && n=1
+  printf '%s' "$n"
+}
+cache_build() {   # draw what is missing, in parallel; a line every tenth, and one at the end
+  local bg=${1:-} j t0 n=0 failed=0 line step r
+  exec 6>"$CACHE/wallpaper-cache.lock"
+  flock -n 6 || { [[ -n $bg ]] && return 0; flock 6; }   # (one at a time: a second waits, or leaves it to the first)
+  if [[ -n $bg ]]; then renice -n 19 $$ >/dev/null 2>&1; ionice -c 3 -p $$ >/dev/null 2>&1; fi
+  cache_scan
+  tidy
+  if ((${#CS_SIZES[@]} == 0)); then
+    echo "wallpaper cache: no monitor found — the pack is drawn for it at the first login"
+    return 0
+  fi
+  ((${#CS_TODO[@]})) || return 0
+  j=$(jobs_n) t0=$SECONDS step=$(( (${#CS_TODO[@]} + 9) / 10 ))
+  echo "wallpaper cache: drawing ${#CS_TODO[@]} pictures for ${CS_SIZES[*]}${CS_GEO:+ (and their previews)}, $j at a time"
+  while IFS= read -r line; do
+    n=$((n + 1)); [[ $line == fail* ]] && { failed=$((failed + 1)); echo "kawa-wallpaper: could not draw '${line#fail }'" >&2; }
+    ((n % step == 0 && n < ${#CS_TODO[@]})) && echo "wallpaper cache: $n/${#CS_TODO[@]}"
+  done < <(printf '%s\0' "${CS_TODO[@]}" \
+             | MAGICK_THREAD_LIMIT=1 xargs -0 -r -n 1 -P "$j" "$0" --cache-one "${CS_SIZES[*]}" "$CS_GEO" 6>&-)
+  r="wallpaper cache: $((n - failed)) pictures drawn for ${CS_SIZES[*]} in $((SECONDS - t0)) s"
+  ((failed)) && r+=", $failed failed"
+  echo "$r · $(du -sh "$SCREENS" 2>/dev/null | cut -f1) screens, $(du -sh "$PREVIEWS" 2>/dev/null | cut -f1) previews"
+  ((failed == 0))
+}
+cache_status() {   # the report's and verify's look: complete and current?
+  local s six=0 have
+  cache_scan
+  ((${#CS_SIZES[@]})) || { echo "wallpaper cache: no monitor found"; return 1; }
+  for s in "${CS_SIZES[@]}"; do
+    have=$(find "$SCREENS/$s" -maxdepth 1 -name '*.png' 2>/dev/null | wc -l)
+    echo "wallpaper cache: $s · $have files · $(du -sh "$SCREENS/$s" 2>/dev/null | cut -f1)"
+  done
+  [[ -n $CS_GEO ]] && six=$(find "$PREVIEWS" -name "*.${CS_GEO#* }.six" 2>/dev/null | wc -l)
+  echo "wallpaper cache: previews ${CS_GEO:-(the picker not opened yet)} · $six files · $(du -sh "$PREVIEWS" 2>/dev/null | cut -f1)"
+  if ((${#CS_TODO[@]})); then
+    echo "wallpaper cache: ${#CS_TODO[@]} of $CS_ALL pack pictures not drawn yet (or older than their picture)"; return 1
+  fi
+  echo "wallpaper cache: all $CS_ALL pack pictures drawn and current"
+}
+
+# ── the picker ────────────────────────────────────────────────────────────────────────
+# One slot (S234.7, owner, 10 Dec 2026: "one slot, changes in place … no row or grid showing every option, and no
+# categories"): a text screen in screen.sh's words (docs/design-system.md §7) — the heading (its picture, wallpaper,
+# the rule), the slot (the picture as the screen will show it: make_preview, a sixel drawn ahead), the name's line under
+# it (‹ and › at the slot's edges, the name strong in the middle, the chosen dot before it while it is the one up now),
+# and the one setting on the last line (the key r, its words muted, its state strong). ← → (h l, ↑ ↓, the wheel, a click
+# on either half of the slot or on ‹ ›) change the picture in place, round from the last to the first; Enter puts it
+# up; Esc, q or Super+W leave everything as it was. Every picture in one ring: the desk's colour, the pack in the
+# list's order, then your own.
+current() {   # the choice shown now, as the list names it (nothing saved yet: "default")
+  local c
+  c=$(cat "$STATE_DIR/wallpaper-$THEME" 2>/dev/null)
+  [[ -z $c || $c == "$(resolve default)" ]] && c=default
+  printf '%s\n' "$c"
+}
+title() {   # title CHOICE → its name in words: a pack name's hyphens spaces, your own file's name without its folder and
+  # extension, the desk's colour "clean desk"
+  local n
+  case $1 in
+    default) n=clean-desk ;;
+    pack:*)  n=${1#pack:} ;;
+    *)       n=${1##*/}; n=${n%.*} ;;
+  esac
+  printf '%s' "${n//-/ }"
+}
+choices() {   # every choice for this theme, one ring, a line each: the desk's colour, the pack in the list's order
+  # (its sections are the timer's, never shown), your own (a name with a tab or a line break in it cannot be listed)
+  local name f
+  source_of desk && printf 'default\n'
+  for name in "${L_NAMES[@]}"; do source_of "pack:$name" && printf 'pack:%s\n' "$name"; done
+  find -L "$WALLPAPER_DIR" -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \) \
+    ! -name $'*\t*' ! -name $'*\n*' -print | sort
+}
+
+# ── the settings: how often it changes by itself, from which pictures, in what order ──
+rotation() {   # off · 1h · 4h · daily (an earlier version's "on" was every 4 hours)
+  local r; r=$(kawa-state get wallpaper-rotate 2>/dev/null)
+  case $r in 1h|4h|daily) printf '%s' "$r" ;; on) printf 4h ;; *) printf off ;; esac
+}
+order() { local r; r=$(kawa-state get wallpaper-order 2>/dev/null); [[ $r == shuffle ]] && printf shuffle || printf turn; }
+rot_words() { case $(rotation) in 1h) printf '1 h' ;; 4h) printf '4 h' ;; daily) printf daily ;; *) printf off ;; esac; }
+cycle() {   # cycle KEY NOW VALUE… — the next value after NOW, kept
+  local key=$1 now=$2 v next=""; shift 2
+  next=$1
+  while (($#)); do v=$1; shift; [[ $v == "$now" && $# -gt 0 ]] && { next=$1; break; }; done
+  kawa-state set "$key" "$next"
+}
+
+case ${1:-menu} in
+  --rotate)
+    case ${2:-} in
+      off|1h|4h|daily) kawa-state set wallpaper-rotate "$2" ;;
+      cycle) cycle wallpaper-rotate "$(rotation)" off 1h 4h daily ;;
+      *) echo "usage: kawa-wallpaper --rotate off|1h|4h|daily|cycle" >&2; exit 2 ;;
+    esac ;;
+  --order)
+    case ${2:-} in
+      turn|shuffle) kawa-state set wallpaper-order "$2" ;;
+      cycle) cycle wallpaper-order "$(order)" turn shuffle ;;
+      *) echo "usage: kawa-wallpaper --order turn|shuffle|cycle" >&2; exit 2 ;;
+    esac ;;
+  --next)      # the timer's, every hour: when the time set has passed since the last change, the next picture
+    # of the set chosen, for this theme: after the one shown, or any other but it
+    case $(rotation) in 1h) every=3600 ;; 4h) every=14400 ;; daily) every=86400 ;; *) exit 0 ;; esac
+    last=$(kawa-state get wallpaper-changed 2>/dev/null) || last=0
+    [[ $last =~ ^[0-9]+$ ]] || last=0
+    ((EPOCHSECONDS - last >= every - 120)) || exit 0          # (the timer's own minute of slack, and a little)
+    cur=$(cat "$STATE_DIR/wallpaper-$THEME" 2>/dev/null)
+    [[ $cur == default || -z $cur ]] && cur=$(resolve default)
+    have=()
+    for name in "${L_NAMES[@]}"; do
+      source_of "pack:$name" && have+=("$name")
+    done
+    ((${#have[@]})) || exit 0
+    next=${have[0]}
+    if [[ $(order) == shuffle ]] && ((${#have[@]} > 1)); then
+      next=$cur; while [[ pack:$next == "$cur" || $next == "$cur" ]]; do next=${have[RANDOM % ${#have[@]}]}; done
+    else
+      for i in "${!have[@]}"; do [[ pack:${have[i]} == "$cur" ]] && next=${have[(i + 1) % ${#have[@]}]}; done
+    fi
+    exec "$0" --set "pack:$next" ;;
+  --restore)
+    # a choice not there now (deleted, or on a drive not plugged in yet) shows the default,
+    # but stays the choice: it comes back with its picture
+    c=$(cat "$STATE_DIR/wallpaper-$THEME" 2>/dev/null)
+    # (a choice saved for a picture the list no longer names — the pack of before S246.1 — is the desk's colour now)
+    if [[ $c == pack:* && -z ${L_SUM[${c#pack:}]:-} ]]; then
+      c=default; printf 'default\n' >"$STATE_DIR/wallpaper-$THEME.$$" && mv -f "$STATE_DIR/wallpaper-$THEME.$$" "$STATE_DIR/wallpaper-$THEME"
+    fi
+    apply "${c:-default}" || apply default || ground || exit 1
+    took "restore ${c:-default}"
+    behind ;;
+  --set)
+    c=${2:-default}
+    # a picture named from the folder you are in is remembered in full: found from anywhere
+    case $c in default|pack:*|/*) ;; *) [[ -e $c ]] && c=$PWD/$c ;; esac
+    # (the change under a cover, a theme switch's too: kawa-wash — the old picture held, then the
+    # new one at once, every click going through meanwhile)
+    [[ -n ${WAYLAND_DISPLAY:-} ]] && kawa-wash cover 8>&-
+    apply "$c"; r=$?
+    [[ -n ${WAYLAND_DISPLAY:-} ]] && kawa-wash go 8>&-
+    ((r == 0)) || { echo "kawa-wallpaper: cannot show '$c' (not there, or not a picture file): pick another with Super+W" >&2; exit 1; }
+    printf '%s\n' "$c" >"$STATE_DIR/wallpaper-$THEME.$$" && mv -f "$STATE_DIR/wallpaper-$THEME.$$" "$STATE_DIR/wallpaper-$THEME"
+    kawa-state set wallpaper-changed "$EPOCHSECONDS" 2>/dev/null   # (changing by itself counts from here, a pick of yours too)
+    if [[ $c == pack:* && -n ${L_PAIR[${c#pack:}]:-} && ${L_PAIR[${c#pack:}]} != - ]]; then   # the same place, other theme
+      other=dark; [[ $THEME == dark ]] && other=light
+      printf 'pack:%s\n' "${L_PAIR[${c#pack:}]}" >"$STATE_DIR/wallpaper-$other.$$" && mv -f "$STATE_DIR/wallpaper-$other.$$" "$STATE_DIR/wallpaper-$other"
+    fi
+    took "set $c" ;;
+  --pack)
+    pack; r=$?
+    cache_build || r=1
+    exit "$r" ;;
+  --cache)
+    cache_build "${2:-}" ;;
+  --cache-one)
+    cache_one "${2:-}" "${3:-}" "${4:-}" && echo "ok ${4#* }" || echo "fail ${4#* }" ;;
+  --cache-status)
+    cache_status ;;
+  menu)        # Super+W: the picker has closed (at the top): what was picked goes up
+    c=$(cat "$pick" 2>/dev/null)
+    cur=$(current)
+    [[ -n $c && $c != "$cur" ]] || exit 0
+    # (the new one drawn off screen, then in the old one's place under the wash: --set)
+    exec "$0" --set "$c" ;;
+  --tui)       # inside the window: the slot (the picker, above)
+    out=${2:?}
+    KAWA_CELL=$(kawa-cell) || exit 1                  # the cell's pixels: previews fit exactly
+    export KAWA_CELL
+    read -r _ screen < <(outputs)
+    [[ $screen =~ ^[0-9]+x[0-9]+$ ]] || exit 1
+    mapfile -t list < <(choices)
+    n=${#list[@]}; ((n)) || exit 1
+    cur=$(current) pos=0
+    for i in "${!list[@]}"; do [[ ${list[i]} == "$cur" ]] && pos=$i; done
+    # the window's size (fixed: kawa-term --float), the slot every line under the heading but four, its columns the
+    # lines' width; the pane's size noted for --warm and --preview (the picture's previews are drawn for it)
+    size=$(stty size 2>/dev/null) || size="$WIN_ROWS $WIN_COLS"
+    rows=${size% *} cols=${size#* }
+    ((rows >= 8 && cols >= 12)) || { rows=$WIN_ROWS cols=$WIN_COLS; }
+    w=$((cols - 2)) slot=$((rows - 5)) area="$((cols - 2))x$((rows - 5))"
+    [[ $(geometry) == "$KAWA_CELL $area" ]] || { printf '%s %s\n' "$KAWA_CELL" "$area" >"$GEOMETRY.$$" && mv -f "$GEOMETRY.$$" "$GEOMETRY"; }
+    # every preview drawn ahead, nearest the one shown first, round the ring both ways
+    order=$(mktemp "$XDG_RUNTIME_DIR/kawa-wallpaper-warm.XXXXXX") || exit 1
+    for ((d = 0; d <= n / 2; d++)); do
+      printf '%s\0' "${list[(pos + d) % n]}"; ((d && (pos - d + n) % n != (pos + d) % n)) && printf '%s\0' "${list[(pos - d + n) % n]}"
+    done >"$order"
+    setsid "$0" --warm "$order" </dev/null >/dev/null 2>&1 &   # its own group: closing stops all of it
+    warm=$!
+    hot=""                                             # the pointer on ‹ or ›: it strong
+    trap 'kill -- -"$warm" 2>/dev/null; rm -f "$order"; printf "\e[?1003l\e[?1006l\e[?25h"' EXIT
+    namerow=$((slot + 3)) foot=$rows                   # (1-based: the heading's row 1, the slot's 2 to slot+1)
+    name_line() {   # the name's line: ‹ and › each 7 px inside the picture's edge (columns 1 and w - 1: the glyph is one
+      # column wide, its ink 7 px into its cell, mirrored) — only while there is another to go to —, the name strong on
+      # the picture's middle (the chosen dot before it while it is the one up now)
+      local c=${list[pos]} t l=$INK_MUTED r=$INK_MUTED
+      t="$INK_STRONG$(title "$c")$INK_OFF"
+      [[ $c == "$cur" ]] && t="$INK_ACCENT_TEXT"$'\xf3\xbf\x80\x8c'"$INK_OFF $t"
+      [[ $hot == l ]] && l=$INK_STRONG; [[ $hot == r ]] && r=$INK_STRONG
+      printf '\e[%d;1H\e[2K' "$namerow"
+      ((n > 1)) && printf '\e[%d;2H%s%s%s\e[%d;%dH%s%s%s' "$namerow" "$l" "$ICON_CHEVRON_LEFT" "$INK_OFF" "$namerow" "$w" "$r" "$ICON_CHEVRON_RIGHT" "$INK_OFF"
+      printf '\e[%d;%dH%s' "$namerow" $(( (w + 2 - $(screen_cols "$t")) / 2 + 1 )) "$t"
+    }
+    picture() {   # the slot: cleared, then the picture's sixel (drawn ahead, or now) from its second row — its first
+      # is the air under the heading (make_preview keeps a row of the area free: the picture ends on its last row);
+      # one that cannot be drawn says so
+      local c=${list[pos]} f="" r
+      for ((r = 3; r <= slot + 1; r++)); do printf '\e[%d;1H\e[2K' "$r"; done
+      if source_of "$(resolve "$c")" 2>/dev/null; then
+        f=$(preview_path "$screen" "$KAWA_CELL" "$area" "$C_GROUND")
+        [[ -s $f && ! $SRC -nt $f ]] || f=$(make_preview "$screen" "$KAWA_CELL" "$area" 2>/dev/null) || f=""
+      fi
+      if [[ -n $f ]]; then printf '\e[3;2H'; cat "$f"
+      else printf '\e[%d;1H  %s%s%s  %s' $((2 + slot / 2)) "$INK_MUTED" "$ICON_PICTURE" "$INK_OFF" "no preview"; fi
+    }
+    setting() { printf '\e[%d;1H\e[2K %s' "$foot" "$(screen_keys r "change by itself" "$(rot_words)")"; }
+    frame() {   # everything, in one frame (synchronized: never half of it)
+      printf '\e[?2026h\e[?25l\e[H\e[2J %s' "$(screen_heading "$ICON_PICTURE" wallpaper "$w")"
+      picture; name_line; setting
+      printf '\e[?2026l'
+    }
+    step() { pos=$(( (pos + $1 + n) % n )); printf '\e[?2026h'; picture; name_line; printf '\e[?2026l'; }
+    printf '\e[?1003h\e[?1006h'; frame
+    while IFS= read -rsn1 -d '' k; do
+      if [[ $k == $'\e' ]]; then
+        seq=""; while IFS= read -rsn1 -t 0.03 -d '' c; do seq+=$c; [[ $c == [@-~] && ${#seq} -gt 1 ]] && break; done
+        case $seq in
+          "") exit 0 ;;                                                   # (Esc alone: as it was)
+          "[C"|"OC"|"[B"|"OB") step 1 ;;
+          "[D"|"OD"|"[A"|"OA") step -1 ;;
+          "[<"*[Mm])   # (the mouse, SGR: button;column;row and M pressed, m let go)
+            IFS=';' read -r b x y <<<"${seq:2:${#seq}-3}"; press=${seq: -1}
+            if ((b == 64)); then step -1
+            elif ((b == 65)); then step 1
+            elif ((b & 32)); then   # (it moved: ‹ › strong under it)
+              h=""; ((y == namerow && x <= 3)) && h=l; ((y == namerow && x >= w - 1)) && h=r
+              [[ $h != "$hot" ]] && { hot=$h; name_line; }
+            elif ((b == 0)) && [[ $press == M ]]; then
+              if ((y >= 2 && y <= slot + 1 || y == namerow)); then ((x <= cols / 2)) && step -1 || step 1
+              elif ((y == foot)); then "$0" --rotate cycle; setting
+              fi
+            fi ;;
+        esac
+        continue
+      fi
+      case $k in
+        l|j) step 1 ;;
+        h|k) step -1 ;;
+        $'\r'|$'\n') printf '%s\n' "${list[pos]}" >"$out"; exit 0 ;;
+        q) exit 0 ;;
+        r) "$0" --rotate cycle; setting ;;
+      esac
+    done
+    exit 0 ;;
+  --preview)   # a preview not drawn yet: drawn now, and the pane's size noted
+    c=${2:-} cell=${KAWA_CELL:-} area=${FZF_PREVIEW_COLUMNS:-}x${FZF_PREVIEW_LINES:-0}
+    read -r _ screen < <(outputs)
+    # (quiet: fzf shows a preview's stderr in the pane — a picture it cannot read, cut short
+    # or not a picture at all, gets the plain "no preview" line instead of ImageMagick's words)
+    if [[ $cell =~ ^[0-9]+x[0-9]+$ && $area =~ ^[0-9]+x[0-9]+$ && ${screen:-} =~ ^[0-9]+x[0-9]+$ ]] \
+       && source_of "$(resolve "$c")" 2>/dev/null && f=$(make_preview "$screen" "$cell" "$area"); then
+      [[ $(geometry) == "$cell $area" ]] || { printf '%s %s\n' "$cell" "$area" >"$GEOMETRY.$$" && mv -f "$GEOMETRY.$$" "$GEOMETRY"; }
+      cat "$f"
+    else printf '  %s%s%s  %s\n' "$INK_MUTED" "$ICON_PICTURE" "$INK_OFF" "no preview"; fi ;;   # (a row: its icon at column 1, its words at 4)
+  --warm)      # every preview of the picker's list drawn ahead, nearest the cursor first, as
+    # many at once as there are cores (the picker starts it, and stops it when it closes)
+    renice -n 10 $$ >/dev/null 2>&1
+    # (half-made files fzf left: it kills a preview you moved on from outright, SIGKILL)
+    find "$SCREENS" "$PREVIEWS" -name '*.tmp' -mmin +1 -delete 2>/dev/null
+    # the pane's size is known once fzf has shown one preview (--preview notes it)
+    for _ in {1..100}; do [[ $(geometry) == "${KAWA_CELL:-} "* ]] && break; sleep 0.1; done
+    geo=$(geometry); [[ $geo == "${KAWA_CELL:-} "* ]] || exit 1
+    read -r _ screen < <(outputs)
+    MAGICK_THREAD_LIMIT=1 xargs -0 -r -n 4 -P "$(jobs_n)" "$0" --warm-some "$screen" "$geo" <"${2:?}" ;;
+  --warm-some)
+    screen=${2:?} geo=${3:?}; shift 3
+    for c; do source_of "$(resolve "$c")" && make_preview "$screen" "${geo% *}" "${geo#* }" >/dev/null; done 2>/dev/null
+    exit 0 ;;
+  *) echo "usage: kawa-wallpaper [--restore|--set CHOICE|--pack|--cache|--cache-status] (kawa-wallpaper --help)" >&2; exit 2 ;;
+esac

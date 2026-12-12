@@ -1,0 +1,426 @@
+#!/usr/bin/env bash
+# kawa-drives — USB sticks, external disks, SD cards: what is plugged in, open it, eject it.
+#
+# udiskie (started with the session) mounts what you plug in, under /run/media/$USER, and
+# hands every change to this script (~/.config/udiskie/config.yml). From there:
+#   · a notice when a drive opens — click it, and yazi opens on it (the backup drive, the
+#     one BACKUP_TARGET names: click it, and kawa-backup backs up to it)
+#   · the bar's drive mark while one is plugged in — click it for this menu
+#   · yazi's M (in the file dialog too): the drives, Enter opens one, e ejects it
+#   · eject: what is still being written finished, every file system on the drive closed,
+#     and the drive switched off — or, when it says its media come out (a card in a reader,
+#     and many sticks say so of themselves), the media ejected — then "safe to unplug"; or
+#     the programs of yours that still use it, so you can close them
+#   · pulled out while open: a notice that says so (what was being written can be lost)
+#   · an encrypted drive asks for its passphrase in a small menu of its own, typing hidden
+#   · a disk image you open (udisksctl loop-setup -f FILE.iso) is a drive like the others
+#
+#   kawa-drives                  the menu: open a drive in the files, or eject it
+#   kawa-drives list             one line per file system on a drive, tab-separated:
+#                                DEVICE DISK LABEL SIZE TYPE FOLDER (FOLDER: empty while closed)
+#   kawa-drives open DEVICE      opened (mounted, unlocked first if encrypted); prints its folder
+#   kawa-drives files DEVICE     the same, then yazi in a window of its own there
+#   kawa-drives eject DEVICE     the drive DEVICE is on: written out, closed, switched off
+#                                (or its media ejected), "safe to unplug"
+#   kawa-drives bar              the bar's mark (waybar JSON), poked with SIGRTMIN+13
+#   kawa-drives watch            the session's watcher: on every drive that comes, opens,
+#                                closes or goes (udisks says so as it happens), the bar's
+#                                mark is redrawn and ~/Drives kept: one link per open drive,
+#                                by its name ("~/Drives/SANDISK 58G"), gone when it closes
+#   kawa-drives event EVENT DEVICE EXTERNAL LABEL DRIVE   udiskie's event hook
+#   kawa-drives passphrase DEVICE LABEL DRIVE             udiskie's passphrase prompt
+# Exit status: 0 done · 1 it could not be done (said in a notice, or on stderr) · 2 misuse.
+set -u
+LC_ALL=C.UTF-8                                  # widths count characters, not bytes
+export LC_ALL
+case :$PATH: in *":$HOME/.local/bin:"*) ;; *) PATH=$HOME/.local/bin:$PATH ;; esac
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/icons.sh"
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/width.sh"
+STATE=${XDG_RUNTIME_DIR:-/run/user/$UID}/kawa-drives   # which drives are open (see event)
+PULLED=3                                        # seconds: closed this shortly before it went = pulled out
+
+say() {   # say [-u URGENCY] [-t MS] [-r ID] SUMMARY BODY — a notice of the drives' own (mako:
+  local a=(-a drives)                            # [app-name=drives]); -r: in place of notice ID
+  while [[ ${1:-} == -[utr] ]]; do a+=("$1" "$2"); shift 2; done
+  notify-send "${a[@]}" -- "$1" "$2" 2>/dev/null || printf '%s: %s\n' "$1" "$2" >&2
+}
+poke() { kawa-dwlstatus --poke 13 2>/dev/null || true; }   # the bar's mark
+backup_drive() { kawa-backup target 2>/dev/null; }   # → the drive's name in BACKUP_TARGET (fedokawaii.conf)
+
+# ── what is plugged in ───────────────────────────────────────────────────────
+# A drive is a disk (or an optical drive) the kernel itself says comes and goes — removable
+# media, or on USB, FireWire or an SD slot: udisks' own rule for what is not the system's
+# (its HintSystem, what udiskie goes by), read from lsblk in the same call as the rest, so
+# no daemon has to answer before the bar shows a stick or the menu opens — and that holds
+# none of the system's folders. A disk image you opened (udisksctl loop-setup -f FILE.iso)
+# counts too when its file is yours (losetup names the file; a service's image of its own
+# stays out). Each file system on it is a line; an
+# encrypted one shows the file system inside once unlocked, itself while locked. LABEL: the
+# file system's name, else the encrypted volume's, else the maker and model (an image: its
+# file's name; a card in the machine's own reader: "SD card"), else sdX. (Tab-separated as
+# they are — not jq's @tsv, which doubles a backslash in a label; a tab in one is a space.)
+COLS=NAME,TYPE,RM,TRAN,LABEL,SIZE,FSTYPE,MOUNTPOINTS,VENDOR,MODEL
+# shellcheck disable=SC2016  # (jq's $variables)
+JQ_LIST='
+def system: ["/", "/boot", "/boot/efi", "/efi", "/home", "/var", "/usr", "[SWAP]"];
+def opened: [.. | objects | (.mountpoints // [])[] | select(. != null)];
+def removable:
+  if .type == "loop" then (.name | IN($mine[]))
+  else (.rm == true or .rm == "1") or (.tran | IN("usb", "ieee1394", "mmc")) or (.name | test("^/dev/(mmcblk|mspblk)")) end;
+def maker: . as $d
+  | ($files[$d.name] // ([$d.vendor, $d.model] | map(select(. != null) | gsub("^\\s+|\\s+$"; "")) | map(select(. != "")) | join(" ")))
+  | if . == "" and ($d.name | test("^/dev/mmcblk")) then "SD card" else . end;
+def rows($disk; $name):
+  ( select(.fstype != null and .fstype != "swap" and (.fstype | test("_member$") | not)
+           and (.fstype != "crypto_LUKS" or ((.children // []) | length) == 0))
+    | [ .name, $disk.name, (.label // $name), .size, .fstype,
+        ([(.mountpoints // [])[] | select(. != null)][0] // "") ]
+    | map(tostring | gsub("[\t\n\r]"; " ")) | join("\t") ),
+  ( (.label // $name) as $n | .children[]? | rows($disk; $n) );
+.blockdevices[]
+| select((.type == "disk" or .type == "rom" or .type == "loop") and removable)
+| select([opened[] | select(IN(system[]))] | length == 0)
+| . as $d
+| ($d | maker) as $m
+| rows($d; (if $m != "" then $m else ($d.name | sub("^/dev/"; "")) end))'
+list() {
+  local j lo d f files="" mine=""
+  local -a loops=()
+  j=$(lsblk -J -p -o "$COLS" 2>/dev/null) || return 0
+  mapfile -t loops < <(jq -r '.blockdevices[] | select(.type == "loop") | .name' <<<"$j" 2>/dev/null)
+  if ((${#loops[@]})); then   # an image: the name of the file it shows (… (deleted) once that file is gone)
+    lo=$(losetup --list --json --output NAME,BACK-FILE 2>/dev/null)
+    files=$(jq -c '[.loopdevices[]? | select((."back-file" // "") != "")
+                    | {key: .name, value: (."back-file" | sub(".*/"; ""))}] | from_entries' <<<"$lo" 2>/dev/null)
+    while IFS=$'\t' read -r d f; do [[ -O $f ]] && mine+=${mine:+,}\"$d\"; done \
+      < <(jq -r '.loopdevices[]? | select((."back-file" // "") != "") | [.name, ."back-file"] | join("\t")' <<<"$lo" 2>/dev/null)
+  fi
+  jq -r --argjson mine "[$mine]" --argjson files "${files:-"{}"}" "$JQ_LIST" <<<"$j" 2>/dev/null
+}
+is_drive() { list | cut -f2 | grep -qxF -- "$1"; }   # is_drive DISK — one of the drives list lists
+
+folder_of() {   # folder_of DEVICE → where it, or the file system inside it, is open
+  lsblk -J -o MOUNTPOINTS -- "$1" 2>/dev/null \
+    | jq -r '[.. | objects | (.mountpoints // [])[] | select(. != null)][0] // empty' 2>/dev/null
+}
+disk_of() {     # disk_of DEVICE → the drive it is on (/dev/sdb for /dev/sdb1 or its unlocked dm-0)
+  lsblk -nlpso NAME,TYPE -- "$1" 2>/dev/null \
+    | awk '$2 == "disk" || $2 == "rom" || $2 == "loop" { d = $1 } END { if (d != "") print d }'
+}
+label_of() {    # label_of DEVICE → the name list gives it (or the device's own name). udiskie
+  local want dev disk label rest   # says /dev/dm-0 where lsblk says /dev/mapper/luks-…: the same node
+  want=$(readlink -f -- "$1" 2>/dev/null) || want=$1
+  while IFS=$'\t' read -r dev disk label rest; do
+    if [[ $dev == "$1" || $disk == "$1" || $(readlink -f -- "$dev" 2>/dev/null) == "$want" ]]; then
+      printf '%s\n' "$label"; return
+    fi
+  done < <(list)
+  printf '%s\n' "${1#/dev/}"
+}
+holders() {     # holders FOLDER… → your programs with a file or their working folder there
+  local p l m      # (one find reads every link: a readlink each would take seconds with a browser open)
+  while IFS=$'\t' read -r p l; do
+    for m; do
+      if [[ $l == "$m" || $l == "$m"/* ]]; then p=${p#/proc/}; cat -- "/proc/${p%%/*}/comm" 2>/dev/null; break; fi
+    done
+  done < <(find /proc/[0-9]*/cwd /proc/[0-9]*/fd/ -maxdepth 1 -type l -printf '%p\t%l\n' 2>/dev/null) \
+    | sort -u | paste -sd, - | sed 's/,/, /g'
+}
+short() { cut_cols "$1" "$2"; }   # short TEXT N → TEXT in at most N columns of a menu (width.sh)
+
+# ── open · eject ─────────────────────────────────────────────────────────────
+open_dev() {    # open_dev DEVICE → prints the folder
+  local dev=$1 f err disk
+  f=$(folder_of "$dev")
+  if [[ -z $f ]]; then
+    # (opened because you asked: its "click to open it" notice would only say what you see)
+    disk=$(disk_of "$dev"); [[ -n $disk ]] && state_dir && : >"$STATE/asked.${disk##*/}"
+    # udiskie-mount reads ~/.config/udiskie/config.yml: the passphrase prompt below
+    err=$(udiskie-mount --recursive "$dev" 2>&1 >/dev/null)
+    f=$(folder_of "$dev")
+  fi
+  if [[ -z $f ]]; then
+    err=$(grep -v '^\s*$' <<<"${err:-}" | tail -n 1)
+    [[ -z $err ]] || printf 'kawa-drives: %s\n' "$err" >&2
+    # a udisks job that failed (wrong passphrase, a file system that will not mount): udiskie,
+    # running, has said why already · nothing at all: Esc at the passphrase · the rest (not
+    # allowed, gone, nothing udiskie opens) nobody else says: said here
+    if ! pgrep -xu "$UID" udiskie >/dev/null || [[ -n $err && $err != *Error.Failed* ]]; then
+      say "$ICON_DRIVE  $(label_of "$dev")" "not opened${err:+ — ${err##*: }}"
+    fi
+    return 1
+  fi
+  printf '%s\n' "$f"
+}
+
+eject_dev() {   # eject_dev DEVICE — its whole drive
+  local disk label err who how=--detach sp i rid=""
+  local -a open=() r=()
+  cd / 2>/dev/null || true                        # (never standing in the drive itself)
+  disk=$(disk_of "$1"); [[ -n $disk ]] || { say "$ICON_EJECT  ${1#/dev/}" "no longer plugged in"; poke; return 0; }
+  label=$(label_of "$disk")
+  mapfile -t open < <(lsblk -J -o MOUNTPOINTS -- "$disk" 2>/dev/null \
+                        | jq -r '.. | objects | (.mountpoints // [])[] | select(. != null)' 2>/dev/null)
+  # what is still on its way to the drive, written out first: unmounting waits for it anyway,
+  # and gives up after udisks' 25 s — after a big copy to a slow stick that is not enough.
+  # A wait past a moment is said, and the notice that follows takes its place.
+  if ((${#open[@]})); then
+    sync -f -- "${open[@]}" 2>/dev/null &
+    sp=$!
+    for ((i = 0; i < 15; i++)); do kill -0 "$sp" 2>/dev/null || break; sleep 0.1; done
+    if kill -0 "$sp" 2>/dev/null; then
+      rid=$(notify-send -a drives -p -t 0 -- "$ICON_EJECT  $label" "writing what is still on its way to it — wait for \"safe to unplug\"" 2>/dev/null)
+      wait "$sp"
+    fi
+    wait "$sp" 2>/dev/null
+  fi
+  [[ $rid =~ ^[0-9]+$ ]] && r=(-r "$rid")
+  # pulled out while that went on: said as such (what was on its way may be lost) — the
+  # usual pulled-out notice stays away only for an eject that got this far
+  if ! lsblk -dn -o NAME -- "$disk" >/dev/null 2>&1; then
+    if remembered "$disk"; then                   # (its own pulled-out notice not yet given)
+      say -u critical "${r[@]}" "$ICON_DRIVE  $label was pulled out" \
+        "before it was all written out — what was still being written to it may be lost"
+      forget "$disk"
+    elif [[ -n $rid ]]; then makoctl dismiss -n "$rid" 2>/dev/null || true; fi
+    poke; return 1
+  fi
+  # (closing on purpose from here: the drive going away now is no "pulled out")
+  state_dir && : >"$STATE/eject.${disk##*/}"
+  # every file system closed, an encrypted one locked again, then the drive switched off —
+  # or, where the media is what comes out (an SD card in a reader, a disc), the media
+  # ejected: a reader built into the machine, switched off, would be gone until a restart
+  [[ $(lsblk -dno RM -- "$disk" 2>/dev/null) == *1* ]] && how=--eject
+  err=$(udiskie-umount --force "$how" "$disk" 2>&1 >/dev/null)
+  if [[ -n $(lsblk -J -o MOUNTPOINTS -- "$disk" 2>/dev/null \
+               | jq -r '.. | objects | (.mountpoints // [])[] | select(. != null)' 2>/dev/null) ]]; then
+    who=$( ((${#open[@]})) && holders "${open[@]}")
+    if [[ -n $who ]]; then
+      say -t 10000 "${r[@]}" "$ICON_EJECT  $label is in use" "still open in: $who — close it there, then eject again"
+    elif [[ $err == *"Timeout was reached"* ]]; then   # (udisks gave up waiting on the writing)
+      say -t 10000 "${r[@]}" "$ICON_EJECT  $label is still being written to" "eject it again in a moment"
+    else
+      err=$(grep -m1 'failed to \(unmount\|lock\)' <<<"${err:-}")   # (not the refused power-off after it)
+      say -t 10000 "${r[@]}" "$ICON_EJECT  $label is in use" "${err:+${err##*: } — }close what uses it, then eject again"
+    fi
+    rm -f -- "$STATE/eject.${disk##*/}" 2>/dev/null
+    poke; return 1
+  fi
+  forget "$disk"                                  # (its eject mark stays: the drive is going now)
+  # closed, and switched off or its media ejected: nothing is being written any more (an
+  # image: closed, its file free to move or delete)
+  if [[ $disk == /dev/loop* ]]; then say "${r[@]}" "$ICON_EJECT  $label" "closed"
+  else say "${r[@]}" "$ICON_EJECT  $label" "safe to unplug"; fi
+  poke
+}
+
+files_dev() {   # files_dev DEVICE — opened, then yazi on it
+  local f
+  f=$(open_dev "$1") || return 1
+  setsid -f kawa-term yazi "$f" >/dev/null 2>&1 </dev/null
+}
+
+# ── what udiskie reports ────────────────────────────────────────────────────
+# STATE/<device> = "DISK<tab>LABEL<tab>open|closed<tab>SECONDS" for each file system opened
+# since it was plugged in; STATE/eject.<disk> while eject is at work on that drive. A device
+# that goes away while open — or closed only a moment before, as the system closes one that
+# has already gone — and not being ejected, was pulled out. (Read as kept or not at all: a
+# line with no end, a NUL, a time that is no time — S60.3.)
+# shellcheck disable=SC2174  # (its parent, $XDG_RUNTIME_DIR, is there already)
+state_dir() { [[ -d $STATE ]] || mkdir -p -m 0700 -- "$STATE" 2>/dev/null; }
+remember() { state_dir && printf '%s\t%s\topen\t%s\n' "$2" "$3" "$EPOCHSECONDS" >"$STATE/${1##*/}"; }
+forget() {   # forget DISK — every line of that drive (an eject mark stays: it ages out)
+  local f d
+  for f in "$STATE"/*; do
+    [[ -f $f && ${f##*/} != eject.* && ${f##*/} != asked.* ]] || continue
+    IFS=$'\t' read -r d _ <"$f" 2>/dev/null; [[ $d == "$1" ]] && rm -f -- "$f"
+  done
+}
+remembered() {   # remembered DISK — a file system of that drive is in STATE
+  local f d
+  for f in "$STATE"/*; do
+    [[ -f $f && ${f##*/} != eject.* && ${f##*/} != asked.* ]] || continue
+    IFS=$'\t' read -r d _ <"$f" 2>/dev/null; [[ $d == "$1" ]] && return 0
+  done
+  return 1
+}
+recent() {   # recent FILE — made in the last minute (an eject at work, an open you asked for)
+  [[ -n $(find "$1" -maxdepth 0 -newermt '-60 seconds' 2>/dev/null) ]]
+}
+event() {
+  local ev=$1 dev=$2 ext=$3 name=${4:-} drive=${5:-} f disk label state t size fs ejecting act=open
+  # the machine's own disks are none of ours. An unlocked encrypted volume (/dev/dm-N) has no
+  # drive of its own, so udisks counts it as the system's: it is ours when its drive is
+  if [[ $ext != True && ! -f $STATE/${dev##*/} ]]; then
+    [[ -n $dev ]] || return 0
+    disk=$(disk_of "$dev")
+    [[ -n $disk ]] && is_drive "$disk" || return 0
+  fi
+  label=${name:-${drive:-${dev#/dev/}}}
+  case $ev in
+    device_mounted)
+      [[ -n $name ]] || label=$(label_of "$dev")     # (an unlocked drive's own name, its maker…)
+      disk=$(disk_of "$dev")
+      remember "$dev" "${disk:-$dev}" "$label"
+      # (on a fresh system, the drive with your things: open now, its passphrase already typed)
+      setsid -f kawa-carry hint >/dev/null 2>&1 </dev/null
+      read -r size fs < <(lsblk -ndo SIZE,FSTYPE -- "$dev" 2>/dev/null) || true
+      poke
+      # opened because you asked (the menu, M in yazi): you are on your way there already
+      if [[ -n $disk ]] && recent "$STATE/asked.${disk##*/}"; then return 0; fi
+      # the notice waits for its click in the background: udiskie goes on at once — the
+      # backup drive's click backs up to it (kawa-backup), any other's opens it
+      [[ $label == "$(backup_drive)" ]] && act=backup
+      if [[ $act == backup ]]; then
+        setsid -f "$0" notice-open "$dev" "$ICON_DRIVE  $label" \
+          "your backup drive · click to back up now (last backup: $(kawa-backup status 2>/dev/null || echo '?'))" backup >/dev/null 2>&1 </dev/null
+      else
+        setsid -f "$0" notice-open "$dev" "$ICON_DRIVE  $label" \
+          "${size:+$size }${fs:+$fs }· click to open it" >/dev/null 2>&1 </dev/null
+      fi
+      ;;
+    device_unmounted)
+      f=$STATE/${dev##*/}
+      if [[ -f $f ]]; then
+        IFS=$'\t' read -r disk label state t <"$f" 2>/dev/null
+        printf '%s\t%s\tclosed\t%s\n' "$disk" "$label" "$EPOCHSECONDS" >"$f"
+      fi
+      poke ;;
+    device_removed)
+      f=$STATE/${dev##*/}
+      if [[ -f $f ]]; then
+        IFS=$'\t' read -r disk label state t <"$f" 2>/dev/null
+        ejecting=0; [[ -n $disk ]] && recent "$STATE/eject.${disk##*/}" && ejecting=1
+        [[ -n $disk ]] && forget "$disk"
+        rm -f -- "$f"                              # (gone: whatever its line said)
+        if ((!ejecting)) && { [[ $state == open ]] || { [[ $t =~ ^[0-9]{1,12}$ ]] && ((EPOCHSECONDS - 10#$t <= PULLED)); }; }; then
+          say -u critical "$ICON_DRIVE  $label was pulled out while open" \
+            "what was still being written to it may be lost — eject first next time (the bar's drive mark, or M in yazi)"
+        fi
+      fi
+      poke ;;
+    device_added)                                  # (a drive by that name before: forgotten,
+      forget "$dev"                                #  with its eject and open marks — this is
+      rm -f -- "$STATE/eject.${dev##*/}" "$STATE/asked.${dev##*/}" 2>/dev/null   # another drive, or it again)
+      # a card in a reader comes as its partition only (the reader's disk stays): the marks
+      # of that disk were the card before's. (Not an unlocked volume: its open was asked for.)
+      if [[ $(lsblk -ndo TYPE -- "$dev" 2>/dev/null) == part ]]; then
+        disk=$(disk_of "$dev")
+        [[ -n $disk ]] && rm -f -- "$STATE/eject.${disk##*/}" "$STATE/asked.${disk##*/}" 2>/dev/null
+      fi
+      poke ;;
+    *) poke ;;
+  esac
+}
+notice_open() {   # notice_open DEVICE SUMMARY BODY [backup] — click: the files (or the backup)
+  local act
+  act=$(notify-send -a drives -A default="${4:-open}" -- "$2" "$3" 2>/dev/null) || return 0
+  [[ $act == default ]] || return 0
+  if [[ ${4:-} == backup ]]; then kawa-backup --window; else files_dev "$1"; fi
+}
+
+passphrase() {   # passphrase DEVICE LABEL DRIVE → the passphrase on stdout (Esc: nothing, status 1)
+  [[ -n ${1:-} ]] || return 2
+  local label=${2:-${3:-$(label_of "$1")}}         # (a partition has no drive name: its maker's)
+  kawa-menu --title "$(short "$label" 24) · password" --prompt "$ICON_LOCK"$'\t' --password --width 40 </dev/null
+}
+
+# ── the bar · the menu ──────────────────────────────────────────────────────
+bar() {   # the drive mark while one is plugged in: lit while one is open; a count past one
+  local dev disk label size fs folder text cls=closed
+  local -A disks=()
+  while IFS=$'\t' read -r dev disk label size fs folder; do
+    disks[$disk]=1; [[ -n $folder ]] && cls=open
+  done < <(list)
+  if ((${#disks[@]} == 0)); then printf '{"text":""}\n'; return; fi
+  text=$ICON_USB_BAR   # (the bar's own sign: Sumi Bar draws it 10 × 10)
+  if ((${#disks[@]} > 1)); then
+    printf '{"text":"%s%d","class":["%s","count"]}\n' "$ICON_BAR_USB" "${#disks[@]}" "$cls"
+  else
+    printf '{"text":"%s","class":"%s"}\n' "$text" "$cls"
+  fi
+}
+
+# ~/Drives — a link per open drive, named as the menu names it; only links of its own are
+# touched (a file or folder you put there stays), and a link whose drive closed goes. The
+# folder is always there (empty with no drive open): g d in yazi always lands in it
+DRIVES=$HOME/Drives
+links() {
+  local dev disk label size fs folder name l t
+  local -A want=()
+  while IFS=$'\t' read -r dev disk label size fs folder; do
+    [[ -n $folder && -d $folder ]] || continue
+    name=${label//\//-}; [[ -n ${want[$name]:-} ]] && name="$name $size"
+    want[$name]=$folder
+  done < <(list)
+  mkdir -p "$DRIVES" || return 0
+  for l in "$DRIVES"/*; do
+    [[ -L $l ]] || continue
+    t=$(readlink -- "$l")
+    [[ $t == /run/media/* ]] || continue                 # (a link of yours: left alone)
+    [[ ${want[${l##*/}]:-} == "$t" ]] || rm -f -- "$l"
+  done
+  for name in "${!want[@]}"; do
+    [[ -e $DRIVES/$name || -L $DRIVES/$name ]] && continue
+    ln -s -- "${want[$name]}" "$DRIVES/$name"
+  done
+}
+watch() {   # udisks' own events → the bar and ~/Drives, within a moment of each change
+  command -v udisksctl >/dev/null || { echo "kawa-drives: udisksctl is missing" >&2; return 1; }
+  links; kawa-dwlstatus --poke 13 2>/dev/null
+  local line
+  while IFS= read -r line; do
+    case $line in
+      *Added*|*Removed*|*"Properties Changed"*)
+        while IFS= read -r -t 0.3 _; do :; done          # (a burst of changes: one redraw)
+        links; kawa-dwlstatus --poke 13 2>/dev/null ;;
+    esac
+  done < <(udisksctl monitor 2>/dev/null)
+}
+
+menu() {   # the drives' dropdown; the cursor's first key on the first drive
+  # in the panel's line format (kawa-menu; docs/design-system.md): the drive, drives — a row a file
+  # system: its name, open or closed in a column of its own, its size right-aligned (an open
+  # one lit) —, then the eject icon, eject: a row a drive, by the name of its first file system
+  local dev disk label size fs folder i
+  local -a rows=() acts=() order=()
+  local -A named=()
+  line() { local IFS=$'\t'; rows+=("$*"); }
+  line part "$ICON_DRIVE" drives; acts+=(-)       # (nothing plugged in: "none" at this heading's end, S246.4)
+  while IFS=$'\t' read -r dev disk label size fs folder; do
+    if [[ -n $folder ]]; then line on "$ICON_DRIVE" "$label" open "$size"
+    else line row "$ICON_DRIVE" "$label" closed "$size"; fi
+    acts+=("open $dev")
+    [[ -n ${named[$disk]:-} ]] || { named[$disk]=$label; order+=("$disk"); }
+  done < <(list)
+  if ((${#order[@]})); then
+    line part "$ICON_EJECT" eject; acts+=(-)
+    for disk in "${order[@]}"; do line row "$ICON_EJECT" "${named[$disk]}"; acts+=("eject $disk"); done
+  else
+    rows[0]+=$'\tnone'
+  fi
+  local -a sel=()                               # (nothing plugged in: nothing to put the cursor on)
+  ((${#order[@]})) && sel=(--select 1)
+  i=$(printf '%s\n' "${rows[@]}" | kawa-menu --drop --index "${sel[@]}") || exit 0
+  case ${acts[i]:-} in
+    "open "*)  files_dev "${acts[i]#open }" ;;
+    "eject "*) eject_dev "${acts[i]#eject }" ;;
+  esac
+}
+
+case ${1:-menu} in
+  menu)        menu ;;
+  list)        list ;;
+  open)        [[ -n ${2:-} ]] || exit 2; open_dev "$2" ;;
+  files)       [[ -n ${2:-} ]] || exit 2; files_dev "$2" ;;
+  eject)       [[ -n ${2:-} ]] || exit 2; eject_dev "$2" ;;
+  bar)         bar ;;
+  watch)       watch ;;
+  event)       (($# >= 4)) || exit 2; shift; event "$@" ;;
+  notice-open) (($# == 4 || $# == 5)) || exit 2; shift; notice_open "$@" ;;
+  passphrase)  shift; passphrase "$@" ;;
+  -h|--help)   sed -n '2,/^set -u/{/^set -u/d;s/^# \{0,1\}//;p}' "$0" ;;
+  *)           echo "kawa-drives: unknown command ${1} (kawa-drives --help)" >&2; exit 2 ;;
+esac

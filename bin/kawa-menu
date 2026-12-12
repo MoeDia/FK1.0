@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# kawa-menu — one look for every small menu: the panel's, drawn as the sound panel is — parts
+# under their headings, rows, keys —, list order kept; and the launcher.
+#
+#   … | kawa-menu [--drop [--middle]] [--family] [--title TEXT] [--width N] [--lines N] [--select N] [--prompt P [--fuzzy]] [--index] [--stay]
+#   kawa-menu --launcher
+#   kawa-menu --calc
+#
+#   the lines   one a thing, its fields apart by tabs (kawa-panel's "a menu"): part ICON NAME
+#               [VALUE] · row|on|off|info GLYPH NAME [DETAIL [VALUE [KEY]]] · key GLYPH NAME · hint KEY
+#               NAME · sand END TOTAL · watch START · label TEXT · cell
+#               TEXT [today|dim|head] · note TEXT · an empty line · any other
+#               line: a choice of that text
+#   --drop      open as a dropdown from the bar: under the button just clicked, or from a key
+#               under the bar's right end (where quick settings' panel opens too); its button
+#               lit while it is open; otherwise in the middle of the screen
+#   --middle    with --drop: from the bar's middle, where the date is — whether a click or a
+#               key opened it (the calendar, the timer)
+#   --launcher  the launcher itself (the panel's: the hanging scroll and Super+Space), in the middle
+#               of the screen — open, or closed when it is open
+#   --calc      the calculator (the panel's: "Calculator" in the launcher, kawa-calc), the same
+#   --title     a quiet line above the list
+#   --width N   at least N columns of 8 px (without it the menu is as wide as its content)
+#   --lines N   at most N rows show; a longer list scrolls (the wheel, the cursor)
+#   --select N  the line the cursor opens on (else the first choice: Enter takes it at once;
+#               the pointer moves it — one cursor, the pointer's or the keys')
+#   --prompt P  a line to type in at the top, P before it: typing filters the choices (Enter
+#               on none of them gives what was typed)
+#   --index     print the chosen line's number (0-based) instead of its name
+#   --password  with --prompt: what is typed shows as ◆ each (a passphrase), and Enter gives it
+#   --fuzzy     with --prompt: a word typed finds the choices that hold its letters in order too
+#               ("lck": lock screen), the best first, each under its part
+#   --caps      each row's name is a key: drawn as keycaps (a key sheet)
+#   --family    drawn in the family (Super+U, power): a box 256 wide, rows 24 apart — row SIGN NAME ""
+#               [VALUE [KEY [ASK]]], SIGN a character of the face's own (icons.sh's ICON_SIGN_*_BAR), an
+#               empty line the air between two groups; ASK: what the row says at the first press, the
+#               second does it
+#   --stay      a key line chosen (a --family menu's row too; with --prompt, what was typed) is printed and the menu
+#               stays on screen: the caller's next kawa-menu (its next page — the calendar's
+#               months, a password asked again: "wrong password") takes its place in the same
+#               window, at once; keys pressed meanwhile are done on it, none lost. Nothing
+#               asked within a second: it closes
+#   kawa-menu --done   the caller's held --stay menu closed at once (nothing more to ask: a
+#               right password never waits that second)
+#
+# A menu is shown by the session's panel (kawa-panel), asked through its fifo with bash alone
+# (no process started on the way): the request in $XDG_RUNTIME_DIR/kawa-menu.PID.req, the
+# answer read from the fifo kawa-menu.PID.out. The panel decides everything else, in one
+# place, in the order the requests come: one menu at a time, the script's menu that is open
+# closes again (its key or bar button), a click on its own bar button that closed it is not
+# a new open, every key press counts (dwl repeats no held key that opens a menu: presses as
+# fast as you like end open after an odd number), the bar's button lit exactly while it is
+# on screen.
+# The launcher the same way: the panel's own ("toggle launcher" through its fifo).
+# Prints the chosen line; exits 1 when the menu is dismissed (Esc, a click outside, its key
+# again) or cannot open, 2 on wrong use.
+set -u
+usage() { echo "usage: … | kawa-menu [--drop [--middle]] [--title TEXT] [--width N] [--lines N] [--select N] [--prompt P [--password | --fuzzy]] [--caps] [--index] [--stay] · kawa-menu --done · kawa-menu --launcher" >&2; exit 2; }
+pargs=()                                      # (a menu's options, as the panel takes them)
+launcher=0 idx=0 done=0 toggle=launcher
+while (($#)); do
+  case $1 in
+    --drop)   pargs+=(--drop); shift; continue ;;
+    --middle) pargs+=(--middle); shift; continue ;;
+    --launcher) launcher=1; shift; continue ;;
+    --calc) launcher=1 toggle=calc; shift; continue ;;
+    --done)   done=1; shift; continue ;;
+    --index)  idx=1; pargs+=(--index); shift; continue ;;
+    --stay)   pargs+=(--stay); shift; continue ;;
+    --password) pargs+=(--password); shift; continue ;;
+    --fuzzy)  pargs+=(--fuzzy); shift; continue ;;
+    --caps)   pargs+=(--caps); shift; continue ;;
+    --family) pargs+=(--family); shift; continue ;;
+    -h|--help) sed -n '2,/^set -u/{/^set -u/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
+    --title|--width|--lines|--select|--prompt) (($# >= 2)) || usage ;;
+    *) echo "kawa-menu: unknown option $1" >&2; usage ;;
+  esac
+  case $1 in
+    --width|--lines|--select) [[ $2 =~ ^[0-9]+$ ]] || { echo "kawa-menu: $1 takes a number" >&2; usage; } ;;
+  esac
+  [[ $2 == *$'\n'* ]] && { echo "kawa-menu: $1 takes one line" >&2; usage; }
+  pargs+=("$1" "$2")
+  shift 2
+done
+((launcher && ${#pargs[@]})) && { echo "kawa-menu: --launcher takes no other option" >&2; usage; }
+((done && (launcher || ${#pargs[@]}))) && { echo "kawa-menu: --done takes no other option" >&2; usage; }
+run=${XDG_RUNTIME_DIR:-/run/user/$UID}
+
+# the running panel (its pid file, that pid's command line: bash's own reads) → $panel
+panel=""
+alive() {
+  local p="" a=()
+  read -r p 2>/dev/null <"$run/kawa-panel.pid"
+  [[ $p =~ ^[1-9][0-9]*$ ]] && mapfile -d '' -t a 2>/dev/null <"/proc/$p/cmdline" && [[ " ${a[*]} " == *kawa-panel* ]] \
+    && [[ -p $run/kawa-panel.in ]] && panel=$p
+}
+ask() { { printf '%s\n' "$1" 1<>"$run/kawa-panel.in"; } 2>/dev/null; }   # (one write: arrives whole)
+
+if ((!launcher)); then
+  # ── a menu: the panel's ──────────────────────────────────────────────────────────────
+  [[ -d $run ]] || { echo "kawa-menu: no runtime folder ($run)" >&2; exit 1; }
+  # the script that asked (an interpreter's script: its first argument that is no option —
+  # bash's, python3 -I's), else the program: the panel's toggle is by it (the calendar's
+  # button closes the calendar), and so is the bar's lit button
+  me="" a=()
+  mapfile -d '' -t a 2>/dev/null </proc/$PPID/cmdline
+  case ${a[0]##*/} in
+    bash|sh|python3*) for x in "${a[@]:1}"; do [[ $x == -* ]] || { me=$x; break; }; done ;;
+    *) me=${a[0]:-} ;;
+  esac
+  me=${me:-?}
+  me=${me##*/}; me=${me//[[:space:]]/_}
+  if ((done)); then                             # (its held menu, if the panel holds one: gone)
+    alive && ask "done $me"
+    exit 0
+  fi
+  req=$run/kawa-menu.$$.req out=$run/kawa-menu.$$.out
+  trap 'rm -f "$req" "$out"' EXIT
+  trap 'exit 1' TERM HUP INT                    # (the panel sees this end: its menu goes)
+  { printf '%s\n%s\n' "$me" "${#pargs[@]}"; ((${#pargs[@]})) && printf '%s\n' "${pargs[@]}"; cat; } >"$req" || exit 1
+  rm -f "$out"; mkfifo -m 600 "$out" && exec 5<>"$out" || exit 1
+  if ! alive; then                              # (none running: started, and waited for — 3 s)
+    setsid -f kawa-panel </dev/null >/dev/null 2>&1
+    for _ in {1..60}; do alive && break; read -r -t 0.05 -u 5 _; done
+    [[ -n $panel ]] || { echo "kawa-menu: no panel to show the menu (is the session's kawa-panel running?)" >&2; exit 1; }
+  fi
+  ask "menu $$" || exit 1
+  # the answer: "RC TEXT" (while it is open, the panel looked at once a second: gone, dismissed)
+  until IFS= read -r -t 1 -u 5 line; do
+    (($? > 128)) || exit 1
+    p0=$panel panel=""; alive && [[ $panel == "$p0" ]] || exit 1   # (gone, or another one now)
+  done
+  rc=${line%% *} out_=${line#* }
+  [[ $rc == 0 ]] || { [[ $rc == 2 ]] && echo "kawa-menu: the panel did not take the menu" >&2; exit 1; }
+  # Enter on a filter that matches nothing hands back the typed text: with --index, callers
+  # use the answer as an array index, so anything but a line number counts as dismissed
+  ((idx)) && [[ ! $out_ =~ ^[0-9]+$ ]] && exit 1
+  printf '%s\n' "$out_"
+  exit 0
+fi
+
+# ── the launcher: the panel's ────────────────────────────────────────────────────────────
+if ! alive; then
+  setsid -f kawa-panel </dev/null >/dev/null 2>&1
+  for _ in {1..60}; do alive && break; sleep 0.05; done
+  [[ -n $panel ]] || { echo "kawa-menu: no panel to show the launcher (is the session's kawa-panel running?)" >&2; exit 1; }
+fi
+if [[ $toggle == calc ]]; then ask "toggle calc" || exit 1; else ask "toggle launcher" || exit 1; fi
+exit 0

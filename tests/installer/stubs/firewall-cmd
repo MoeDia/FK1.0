@@ -1,0 +1,44 @@
+#!/bin/bash
+# firewall-cmd of the fake Fedora. Its saved rules are the machine's files (/etc/firewalld); its
+# running ones a copy of them made at --reload ($FKH/fw-run), the default zone in $FKH/fw-default.
+# $FKH/firewalld-down = not running; $FKH/fw-bad = --check-config refuses the files
+. /usr/local/bin/_lib.sh
+fkh_log "$*"
+[[ -f $FKH/firewalld-down ]] && { echo "FirewallD is not running" >&2; exit 252; }
+R=$FKH/fw-run
+default() { cat "$FKH/fw-default" 2>/dev/null || echo FedoraServer; }
+arg() { local a; for a in "${ARGS[@]}"; do [[ $a == "--$1="* ]] && { printf '%s\n' "${a#*=}"; return 0; }; done; return 1; }
+ARGS=("$@")
+list_all() {     # the running zone as firewall-cmd --list-all prints it
+  local f=$R/zones/$1.xml t z
+  [[ -f $f ]] || { echo "Error: INVALID_ZONE: $1" >&2; exit 112; }
+  z=$(sed '/<rule/,/<\/rule>/d' "$f")     # (a rich rule's source and port are no zone's)
+  t=$(sed -n 's/.*<zone target="\([^"]*\)".*/\1/p' <<<"$z"); [[ -n $t ]] || t=default
+  printf '%s\n  target: %s\n' "$1" "$t"
+  printf '  sources: %s\n' "$(sed -n 's/.*<source address="\([^"]*\)".*/\1/p' <<<"$z" | paste -sd' ' -)"
+  printf '  services: %s\n' "$(sed -n 's/.*<service name="\([^"]*\)".*/\1/p' <<<"$z" | paste -sd' ' -)"
+  printf '  ports: %s\n' "$(sed -n 's/.*<port port="\([^"]*\)" protocol="\([^"]*\)".*/\1\/\2/p' <<<"$z" | paste -sd' ' -)"
+  if grep -q '<forward/>' "$f"; then echo '  forward: yes'; else echo '  forward: no'; fi
+  echo '  masquerade: no'
+  printf '  rich rules:\n'
+  awk -F'"' '/<rule /{ r="\trule family=\"" $2 "\"" }
+    /<source /&& r != "" { r=r " source address=\"" $2 "\"" }
+    /<port /&& r != "" { r=r " port port=\"" $2 "\" protocol=\"" $4 "\"" }
+    /<accept\/>/&& r != "" { r=r " accept" }
+    /<\/rule>/{ print r; r="" }' "$f"
+}
+case " $* " in
+  *" --state "*) exit 0 ;;
+  *" --check-config "*) [[ ! -f $FKH/fw-bad ]] || { echo "Error: INVALID_ZONE" >&2; exit 112; } ;;
+  *" --reload "*) rm -rf "$R"; mkdir -p "$R"; cp -r /etc/firewalld/zones /etc/firewalld/policies "$R/" ;;
+  *" --get-default-zone "*) default ;;
+  *" --set-default-zone="*) arg set-default-zone >"$FKH/fw-default" ;;
+  *" --get-zone-of-interface="*) default ;;
+  # (allow-host-ipv6: firewalld's own, there unless $FKH/no-allow-host-ipv6)
+  *" --info-policy="*) p=$(arg info-policy)
+    if [[ $p == allow-host-ipv6 && ! -f $FKH/no-allow-host-ipv6 ]] || [[ -f $R/policies/$p.xml ]]; then echo "$p (active)"
+    else echo "Error: INVALID_POLICY: $p" >&2; exit 154; fi ;;
+  *" --query-port="*) grep -q "port=\"$(arg query-port | sed 's|/.*||')\" protocol=\"$(arg query-port | sed 's|.*/||')\"" "$R/zones/$(arg zone || default).xml" 2>/dev/null; exit $? ;;
+  *" --list-all "*) list_all "$(arg zone || default)" ;;
+esac
+exit 0

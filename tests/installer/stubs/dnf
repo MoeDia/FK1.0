@@ -1,0 +1,231 @@
+#!/bin/bash
+# dnf (dnf5) of the fake Fedora: packages are names in $FKH/installed, $FKH/available and
+# $FKH/userinstalled ("NAME User"); repositories follow what was installed or added
+. /usr/local/bin/_lib.sh
+fkh_log "$*"
+a=" $* "
+# a forced failure for any invocation matching a pattern (one regex per line)
+if [[ -f $FKH/dnf-fail ]]; then while IFS= read -r re; do [[ -n $re && $* =~ $re ]] && { echo "dnf stub: forced failure ($re)" >&2; exit 1; }; done <"$FKH/dnf-fail"; fi
+repos() {   # the enabled repositories, one id per line
+  printf '%s\n' fedora updates
+  if has installed rpmfusion-free-release; then printf '%s\n' rpmfusion-free rpmfusion-free-updates; fi
+  if has installed rpmfusion-nonfree-release; then printf '%s\n' rpmfusion-nonfree rpmfusion-nonfree-updates; fi
+  [[ -f /etc/yum.repos.d/claude-code.repo ]] && echo claude-code
+  cat "$FKH/coprs" 2>/dev/null
+  return 0
+}
+# what a package brings beside being listed: the files the checks look for
+hook() {   # hook install|remove NAME
+  local f=""
+  case $2 in
+    greetd) f="/usr/bin/agreety /usr/bin/greetd"
+            if [[ $1 == install ]] && ! grep -q '^greetd:' /etc/passwd; then
+              echo 'greetd:x:968:968:greetd:/var/lib/greetd:/sbin/nologin' >>/etc/passwd; echo 'greetd:x:968:' >>/etc/group
+            fi ;;
+    mpv-mpris) f=/etc/mpv/scripts/mpris.so ;;
+    mesa-vulkan-drivers-freeworld) f=/usr/share/vulkan/icd.d/radeon_icd.x86_64.json ;;
+    mesa-vulkan-drivers) f=/usr/share/vulkan/icd.d/intel_icd.x86_64.json ;;
+    papirus-icon-theme) f="/usr/share/icons/Papirus/index.theme /usr/share/icons/Papirus-Dark/index.theme" ;;
+    adwaita-cursor-theme) f=/usr/share/icons/Adwaita/cursors/default ;;
+    nano) f=/usr/bin/nano ;; vim-minimal) f=/usr/bin/vi ;; vim-enhanced) f=/usr/bin/vim ;; emacs) f=/usr/bin/emacs ;;
+    flatpak) f=/usr/bin/flatpak ;;
+    firefox) d=/usr/share/applications/org.mozilla.firefox.desktop   # (its launcher entry)
+             if [[ $1 == install ]]; then fake_firefox_entry "$d"; else rm -f "$d"; fi ;;
+    grub-btrfs) f=/etc/grub.d/41_snapshots-btrfs ;;   # (its script: grub2-mkconfig then adds the snapshots' submenu)
+    lpf) [[ $1 == remove ]] && rm -rf /usr/share/lpf /etc/sudoers.d/pkg-build ;;   # (its files: the user and /var/lib/lpf stay)
+  esac
+  for x in $f; do
+    if [[ $1 == install ]]; then mkdir -p "${x%/*}"; printf '#!/bin/sh\nexit 0\n' >"$x"; chmod 755 "$x"; else rm -f "$x"; fi
+  done
+  return 0
+}
+mark_user() {   # (an i686 package is listed by its name alone, as dnf shows %{name})
+  add installed "$1"; hook install "$1"
+  grep -q "^$1 " "$FKH/userinstalled" 2>/dev/null || echo "$1 User" >>"$FKH/userinstalled"
+}
+unmark() { del installed "$1"; hook remove "$1"; sed -i "/^${1//./\\.} /d" "$FKH/userinstalled"; }
+orphans() { local p; while IFS= read -r p; do has installed "$p" && ! grep -q "^$p " "$FKH/userinstalled" 2>/dev/null && echo "$p"; done < <(cat "$FKH/orphans" 2>/dev/null); return 0; }
+case "$a" in
+  " --version "*) echo "dnf5 version 5.2.17.0"; exit 0;;
+  *" --dump-main-config "*)
+      declare -A v=([max_parallel_downloads]=3 [fastestmirror]=0 [minrate]=1000 [timeout]=30 [installonly_limit]=3 [defaultyes]=0 [exclude_from_weak]="")
+      while IFS='=' read -r k x; do k=${k// /}; x=${x// /}; [[ -n ${v[$k]+x} ]] && v[$k]=$x; done \
+        < <(grep -h '=' /etc/dnf/libdnf5.conf.d/*.conf 2>/dev/null)
+      [[ ${v[minrate]} == 5k ]] && v[minrate]=5120
+      [[ ${v[fastestmirror]} == True ]] && v[fastestmirror]=1; [[ ${v[defaultyes]} == True ]] && v[defaultyes]=1
+      for k in "${!v[@]}"; do printf '%s = %s\n' "$k" "${v[$k]}"; done; exit 0;;
+  *" repo list "*"--json"*) repos | jq -R . | jq -sc 'map({id: .})'; exit 0;;
+  *" repolist "*) echo "repo id   repo name"; repos | sed 's/$/ The repository/'; exit 0;;
+  *" config-manager addrepo "*)
+      net_on || exit 1
+      f=$(sed -n 's/.*--from-repofile=\([^ ]*\).*/\1/p' <<<"$*"); mkdir -p /etc/yum.repos.d; printf '[x]\ngpgcheck=1\n' >"/etc/yum.repos.d/${f##*/}"; exit 0;;
+  *" config-manager "*) exit 0;;
+  *" copr enable "*) net_on || exit 1; c=${*: -1}
+      # $FKH/copr-nochroot: the COPRs with no build for this release (dnf5's copr plugin says so)
+      if has copr-nochroot "$c"; then
+        printf 'Chroot not found in the given Copr project (fedora-45-x86_64).\nYou can choose one of the available chroots explicitly:\n fedora-43-x86_64\n' >&2; exit 1
+      fi
+      add coprs "copr:copr.fedorainfracloud.org:${c/\//:}"
+      printf '[copr]\ngpgcheck=1\n' >"/etc/yum.repos.d/_copr:copr.fedorainfracloud.org:${c/\//:}.repo"; exit 0;;   # (the plugin's own file: verify asks for its signatures)
+  *" advisory list "*) printf '['; sep=""; while read -r x; do printf '%s{"name":"%s","type":"security"}' "$sep" "$x"; sep=,; done < <(cat "$FKH/advisories" 2>/dev/null); printf ']\n'; exit 0 ;;
+  *" offline clean "*|*" system-upgrade clean "*|*" clean metadata "*) exit 0;;
+  *" check-upgrade "*) net_on || exit 1; r=$(rcfor check-upgrade 0); [[ -s $FKH/pending ]] && r=100
+      ((r == 100)) && printf 'bash.x86_64 5.3-1 updates\nkernel-core.x86_64 6.19-1 updates\n'; exit "$r";;
+  # the update's stored transaction (dnf5-upgrade(8) --store): $FKH/pending "NAME OLD NEW" (OLD -: a
+  # new package), only the NAMEs asked for when given, a held version ($FKH/versionlock) left out
+  *" --store="*)
+      net_on || { echo "Curl error (6): Could not resolve host" >&2; exit 1; }
+      [[ -f $FKH/store-fail ]] && { echo "Failed to download packages" >&2; exit 1; }
+      # (the move to a new Fedora: its own set, $FKH/pending-move; $FKH/move-erase: it resolves only with --allowerasing)
+      list=$FKH/pending; if [[ $a == *--releasever=* ]]; then list=$FKH/pending-move
+        [[ -f $FKH/move-erase && $a != *--allowerasing* ]] && { echo "Problem: package foo requires libbar.so.1" >&2; exit 1; }
+      fi
+      [[ -f $FKH/store-try-fail && $a == *"/update/try "* ]] && { echo "Problem: cannot install the best update candidate" >&2; exit 1; }
+      d=$(sed -n 's/.*--store=\([^ ]*\).*/\1/p' <<<"$*")
+      want=" "; for x in "$@"; do [[ $x == -* || $x == upgrade || $x == distro-sync ]] || want+="$x "; done
+      # (a name given that is not installed: dnf5 5.4.7 refuses the whole call, as `dnf5 upgrade sl` on Fedora 45)
+      for x in $want; do has installed "$x" || { echo "Failed to resolve the transaction:"; echo "Packages for argument '$x' available, but not installed." >&2; exit 1; }; done
+      # (--exclude=A,B: those names left out, as dnf5(8)'s list option)
+      ex=" $(sed -n 's/.*--exclude=\([^ ]*\).*/\1/p' <<<"$*" | tr , ' ') "
+      rows=$(while read -r n o v; do
+               [[ -n $v ]] || continue; [[ $want == " " || $want == *" $n "* ]] || continue; [[ $ex == *" $n "* ]] && continue
+               has versionlock "$n-$v" || echo "$n $o $v"; done < <(cat "$list" 2>/dev/null))
+      [[ -n $rows ]] || { echo "Nothing to do."; exit 0; }
+      mkdir -p "$d/packages"; sep=""
+      { printf '{"version":"1.0","rpms":['
+        while read -r n o v; do
+          printf '%s{"nevra":"%s-%s.x86_64","action":"%s","package_path":"./packages/%s-%s.x86_64.rpm"}' "$sep" "$n" "$v" "$([[ $o == - ]] && echo Install || echo Upgrade)" "$n" "$v"; sep=,
+          [[ $o == - ]] || printf ',{"nevra":"%s-%s.x86_64","action":"Replaced"}' "$n" "$o"
+          : >"$d/packages/$n-$v.x86_64.rpm"
+        done <<<"$rows"; printf ']}\n'; } >"$d/transaction.json"
+      exit 0;;
+  *" replay "*)   # (the stored packages go in: off the pending list, at their new versions in $FKH/evr)
+      d=${*: -1}; [[ -s $d/transaction.json ]] || { echo "Cannot open $d/transaction.json" >&2; exit 1; }
+      # ($FKH/replay-refused: it ends before its transaction — no history row, nothing in; else the
+      # row first, as libdnf5 commits it before rpm's run: $FKH/history, "ID<TAB>COMMAND LINE" a line)
+      [[ -f $FKH/replay-refused ]] && { echo "Error: the transaction could not be started" >&2; exit 1; }
+      printf '%s\t/usr/bin/dnf %s\n' $(( $(cut -f1 "$FKH/history" 2>/dev/null | sort -n | tail -n1) + 1 )) "$*" >>"$FKH/history"; chmod 666 "$FKH/history"
+      countdown replay && { echo "Transaction failed: a scriptlet failed" >&2; exit 1; }
+      [[ -f $FKH/replay-breaks-dwl ]] && touch "$FKH/dwl-crash"   # (what only the running system shows)
+      # (the bar grows a row: its line first, before any red the bar had — the check says it first)
+      [[ -f $FKH/replay-breaks-lock ]] && { echo "the dark screen is not the scene — 1804 pixels off it at once, 1804 a second later (×3)" >"$FKH/lock-red"; chmod 666 "$FKH/lock-red"; }
+      [[ -f $FKH/replay-breaks-bar ]] && { { echo "dark: rows: 0+3 3+1 4+21 24+1 25+1 26+1 (want 3 air, hairline, 20 paper, hairline, 2 shadow)"; cat "$FKH/bar-red" 2>/dev/null; } >"$FKH/bar-red.n"; mv "$FKH/bar-red.n" "$FKH/bar-red"; chmod 666 "$FKH/bar-red"; }
+      [[ -f $FKH/replay-blinds-check ]] && { echo 2 >"$FKH/fail-session-cannot"; chmod 666 "$FKH/fail-session-cannot"; }   # (the check cannot run after it: twice — counted down by the user's check)
+      while read -r n v; do
+        sed -i "/^$n /d" "$FKH/pending" "$FKH/evr" 2>/dev/null; echo "$n $v" >>"$FKH/evr"; add installed "$n"
+      done < <(jq -r '.rpms[] | select(.action == "Upgrade" or .action == "Install") | .nevra' "$d/transaction.json" | sed -E 's/\.x86_64$//; s/^(.+)-([^-]+-[^-]+)$/\1 \2/')
+      exit 0;;
+  *" versionlock exclude "*) on=0; for s; do ((on)) && add versionlock "$s"; [[ $s == exclude ]] && on=1; done; exit 0;;   # (each spec once, as dnf5 adds them)
+  *" versionlock delete "*) n=${*: -1}; [[ -f $FKH/versionlock ]] && sed -i "/^${n}-[0-9]/d" "$FKH/versionlock"; exit 0;;
+  *" versionlock list "*) cat "$FKH/versionlock" 2>/dev/null; exit 0;;
+  *" history list "*"--json"*) cat "$FKH/history" 2>/dev/null | jq -cRn '[inputs | select(length > 0) | split("\t") | { id: (.[0] | tonumber), command_line: (.[1] // "") }]'; exit 0;;
+  *" needs-restarting"*) [[ -e $FKH/needs-restart ]] && exit 1; exit 0;;   # (dnf5-needs-restarting(8): 1 = a restart recommended)
+  *" check "*) [[ -s $FKH/dnfcheck ]] || exit 0; cat "$FKH/dnfcheck"; exit 1;;
+  *" distro-sync "*) net_on || exit 1; [[ -f $FKH/distro-sync-fixes ]] && : >"$FKH/dnfcheck"; exit 0;;
+  # (and $FKH/orphans: packages nothing needs — unneeded once they are no longer yours)
+  *" --unneeded "*) { cat "$FKH/unneeded" 2>/dev/null; orphans; } | sort -u; exit 0;;
+  *" autoremove "*) while IFS= read -r p; do unmark "$p"; done < <({ cat "$FKH/unneeded" 2>/dev/null; orphans; } | sort -u); : >"$FKH/unneeded"; exit 0;;
+  *" --whatprovides /usr/lib/firmware/"*|*" --whatprovides=/usr/lib/firmware/"*)
+      wp=() next=0
+      for x in "$@"; do
+        if ((next)); then IFS=, read -ra wp <<<"$x"; next=0; continue; fi
+        case $x in --whatprovides) next=1 ;; --whatprovides=*) IFS=, read -ra wp <<<"${x#*=}" ;; esac
+      done
+      for w in "${wp[@]}"; do awk -v f="$w" '$2 == f { print $1 }' "$FKH/fwfiles" 2>/dev/null; done | sort -u
+      exit 0;;
+  *" remove --duplicates "*) : >"$FKH/dups"; exit 0;;
+  *repoquery*--duplicates*) cat "$FKH/dups" 2>/dev/null; exit 0;;
+  *" --userinstalled "*)
+      if [[ $a == *arch* ]]; then awk '{ print ($1 ~ /\.i686$/) ? $1 : $1 ".x86_64" }' "$FKH/userinstalled" 2>/dev/null
+      elif [[ $a == *reason* ]]; then sed 's/\.i686 / /' "$FKH/userinstalled" 2>/dev/null | sort -u
+      else awk '{ sub(/\.i686$/, "", $1); print $1 }' "$FKH/userinstalled" 2>/dev/null | sort -u; fi; exit 0;;
+  *" --installed "*"%{from_repo}"*)
+      p=${*: -1}; has installed "$p" || exit 0
+      # ($FKH/from-stored: put in by the update button — dnf5 records @stored_transaction(REPO))
+      case $p in helium-bin) r=copr:copr.fedorainfracloud.org:imput:helium ;; claude-code) r=claude-code ;; *) r=fedora ;; esac
+      if [[ -f $FKH/from-stored ]]; then echo "@stored_transaction($r)"; else echo "$r"; fi; exit 0;;
+  *" --releasever="*" repoquery "*)
+      net_on || { echo "Failed to download metadata" >&2; exit 1; }
+      caps=$(sed -n 's/.*--whatprovides=\([^ ]*\).*/\1/p' <<<"$*"); IFS=, read -ra cs <<<"$caps"
+      for c in "${cs[@]}"; do has libs-missing "$c" || echo "$c"; done; exit 0;;
+  *" repoquery "*"--latest-limit=1 "*"%{version}"*)   # (a package's newest version: $FKH/versions "NAME VERSION", else 1.0)
+      net_on || { echo "Failed to download metadata for repo 'fedora'" >&2; exit 1; }
+      p=${*: -1}; has available "$p" || exit 0
+      ver=$(awk -v n="$p" '$1 == n { print $2; exit }' "$FKH/versions" 2>/dev/null); echo "${ver:-1.0}"; exit 0;;
+  *" repoquery "*"pkgconfig(wlroots-"*)
+      net_on || { echo "Failed to download metadata for repo 'fedora'" >&2; exit 1; }
+      has available wlroots-devel && echo "wlroots-devel-$(cat "$FKH/wlroots-version" 2>/dev/null || echo 0.20.2)"; exit 0;;
+  *" repoquery "*"--available"*"--whatprovides "*)
+      net_on || { echo "Failed to download metadata for repo 'fedora'" >&2; exit 1; }
+      p=${*: -1}; has available "$p" && echo "$p-1.0-1.fc45.x86_64"; exit 0;;
+  *" repoquery "*"--installed"*"--whatrequires"*) cat "$FKH/whatrequires" 2>/dev/null; exit 0;;
+  *" repoquery "*"--installed"*"--extras"*) exit 0;;
+  *" repoquery "*"--installed"*" bash "*) exit 0;;
+  *" install "*)
+      net_on || { echo "Curl error (6): Could not resolve host" >&2; exit 1; }
+      countdown dnf-install && { echo "dnf stub: a mirror timed out" >&2; exit 1; }
+      # what real mirrors and repositories do, each N times ($FKH/fail-dnf-KIND = N) — in dnf5's words
+      countdown dnf-404 && { echo "Librepo error: Status code: 404 for https://mirror.example/fedora/45/x86_64/os/Packages/b/bash.rpm" >&2; exit 1; }
+      countdown dnf-metalink && { echo "Failed to download metadata (metalink: \"https://mirrors.fedoraproject.org/metalink?repo=fedora-45\") for repository \"fedora\": Cannot prepare internal mirrorlist" >&2; exit 1; }
+      countdown dnf-checksum && { echo "Interrupted by header callback: Downloading successful, but checksum doesn't match. Calculated: 1a… Expected: 2b…" >&2; exit 1; }
+      countdown dnf-lock && { echo "Failed to obtain rpm transaction lock. Another transaction is in progress." >&2; exit 1; }
+      countdown dnf-gpg && { echo "Transaction failed: Signature verification failed. OpenPGP check for package \"x\" has failed: The certificate is not available." >&2; exit 1; }
+      countdown dnf-partial && { echo "Curl error (18): Transferred a partial file" >&2; exit 1; }
+      [[ -s $FKH/disk-full ]] && { echo "Error: not enough free space: 512 MB more space needed on /" >&2; exit 1; }
+      rc=0 skip=0; [[ $a == *" --skip-unavailable "* ]] && skip=1
+      # one transaction: a package that cannot go in leaves the others out too, as dnf does
+      cp "$FKH/installed" "$FKH/.installed.tx"; cp "$FKH/userinstalled" "$FKH/.userinstalled.tx" 2>/dev/null || : >"$FKH/.userinstalled.tx"
+      trap 'if ((rc)); then cat "$FKH/.installed.tx" >"$FKH/installed"; cat "$FKH/.userinstalled.tx" >"$FKH/userinstalled"; fi; rm -f "$FKH/.installed.tx" "$FKH/.userinstalled.tx"' EXIT
+      for p in "$@"; do
+        [[ $p == -* || $p == install ]] && continue
+        if [[ $p == https://*.rpm || $p == /*.rpm ]]; then p=${p##*/}; p=${p%-[0-9]*.noarch.rpm}; mark_user "$p"; continue; fi
+        q=$(awk -v c="$p" '$1 == c { print $2; exit }' "$FKH/provides" 2>/dev/null); [[ -n $q ]] && p=$q
+        # NAME-VERSION.ARCH (a version asked for by name, from updates-testing): that package —
+        # and RPM Fusion's builds waiting for that very version ($FKH/behind-until "PKG NAME-VERSION")
+        # are out of step no more
+        if [[ $p =~ ^(.+)-([0-9][0-9.]*)\.(x86_64|i686)$ ]] && has available "${BASH_REMATCH[1]}"; then
+          v=${BASH_REMATCH[1]}-${BASH_REMATCH[2]}; mark_user "${BASH_REMATCH[1]}"
+          while read -r w until; do [[ $until == "$v" ]] && del behind "$w"; done < <(cat "$FKH/behind-until" 2>/dev/null)
+          continue
+        fi
+        if ((skip)) && ! has available "$p"; then echo "dnf stub: skipping unavailable $p" >&2; continue; fi
+        # $FKH/behind: RPM Fusion's builds out of step with Fedora (what dnf then says)
+        if has behind "$p"; then
+          printf 'Problem: package %s-1.0-1.fc45 requires mesa-filesystem(x86-64) = 1.0, but none of the providers can be installed\n' "$p" >&2; rc=1; continue
+        fi
+        # $FKH/clash "A B": A and B cannot both be installed (a file conflict) — dnf names both
+        cl=$(awk -v p="$p" '$1 == p { print $2; exit }' "$FKH/clash" 2>/dev/null)
+        if [[ -n $cl ]] && { has installed "$cl" || [[ $a == *" $cl "* ]]; }; then
+          printf ' Problem: file /usr/bin/x from install of %s-1.0-1.fc45.x86_64 conflicts with file from package %s-1.0-1.fc45.x86_64\n' "$p" "$cl" >&2; rc=1; continue
+        fi
+        if has uninstallable "$p" || ! has available "$p"; then echo "No match for argument: $p" >&2; rc=1; else mark_user "$p"; fi
+        # (RPM Fusion's Vulkan driver conflicts with Fedora's: --allowerasing takes Fedora's out)
+        if [[ $p == mesa-vulkan-drivers-freeworld* && $a == *" --allowerasing "* ]] && has installed "$p"; then
+          unmark "mesa-vulkan-drivers${p#mesa-vulkan-drivers-freeworld}"
+        fi
+      done; exit $rc;;
+  *" mark "*)
+      how=""; for x in "$@"; do case $x in user|dependency) how=$x; continue;; -*|mark) continue;; esac
+        [[ -n $how ]] || continue
+        sed -i "/^$x /d" "$FKH/userinstalled"; [[ $how == user ]] && echo "$x User" >>"$FKH/userinstalled"
+      done; exit 0;;
+  *" swap "*)
+      net_on || exit 1; r=$(rcfor swap 0); ((r == 0)) || exit "$r"
+      mapfile -t ab < <(printf '%s\n' "$@" | grep -v '^-' | grep -vx swap); unmark "${ab[0]}"; mark_user "${ab[1]}"; exit 0;;
+  *" remove "*)
+      for p in "$@"; do [[ $p == -* || $p == remove ]] && continue; unmark "$p"
+        [[ $p == kernel-core-[0-9]* && -f $FKH/kernels ]] && sed -i "/^${p#kernel-core-}\$/d" "$FKH/kernels"   # (a kernel's version gone)
+      done; exit 0;;
+  *" system-upgrade download "*) net_on || exit 1; [[ $a == *--assumeno* ]] && { echo "would remove: foo"; exit 1; }; exit "$(rcfor sysup 0)";;
+  # ($FKH/reboot-terms: as a real shutdown does, the service that asked gets its TERM)
+  *" system-upgrade reboot "*) [[ -f $FKH/reboot-terms ]] && { kill -TERM "$PPID"; sleep 0.2; }; exit "$(rcfor reboot 0)";;
+  *" upgrade "*)
+      net_on || { echo "Curl error (6): Could not resolve host" >&2; exit 1; }
+      # $FKH/fail-dnf-upgrade = N: cut off half-way N times, each leaving packages twice — on
+      # which a later transaction trips until they are tidied
+      if countdown dnf-upgrade; then echo "kernel-core-6.19.2-200.fc45.x86_64" >>"$FKH/dups"; echo "Transaction failed: cut off" >&2; exit 1; fi
+      [[ -s $FKH/dups ]] && { echo "Problem: duplicate packages installed: $(head -n1 "$FKH/dups")" >&2; exit 1; }
+      if [[ $a == *--disablerepo=* ]]; then exit "$(rcfor upgrade-off 0)"; fi
+      exit "$(rcfor upgrade 0)";;
+esac
+echo "dnf stub: unhandled: $*" >&2; fkh_log "UNHANDLED $*"; exit 0

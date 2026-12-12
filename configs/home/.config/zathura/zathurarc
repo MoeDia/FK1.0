@@ -1,0 +1,25 @@
+# ~/.config/zathura/zathurarc — PDF / EPUB / CBZ reader
+set selection-clipboard clipboard
+set adjust-open "best-fit"
+set pages-per-row 1
+set scroll-page-aware true
+set scroll-full-overlap 0.02
+set scroll-step 60
+set zoom-min 10
+set guioptions ""
+set window-title-basename true
+set statusbar-home-tilde true
+# the bars (its status, the line a password or a command is typed on): the terminal's face and size —
+# 16 px, as every line read in a terminal (design-system §2: 14 px is the floor; 10 pt was 13.3 px)
+# points, not px: girara writes the size into its CSS and "16px" gives "Unit is missing" (12 pt = 16 px at 96 dpi)
+set font "Sumi Term 12"
+
+# colours of the current theme (dark ink or light paper); kawa-theme reloads open windows
+include ../fedokawaii/current/zathurarc
+
+# "recolor" = the page in the theme's colours; toggle with Ctrl+r
+set recolor false
+set recolor-keephue true
+map <C-r> recolor
+map r reload
+map p print

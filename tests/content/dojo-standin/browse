@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# tests/content/dojo-standin/browse — a lesson's ```html example with a script (stdin) as the page reads once
+# the script has run: written as index.html beside the example's ```file fences, served on 127.0.0.1 by
+# python3's http.server (a file:// page runs no module and fetches nothing), loaded in headless Firefox, the
+# desktop's one browser, driven by marionette-dom.py until the page's requests are answered and the DOM stops changing
+# (15 s at most); the DOM it leaves is then shown by w3m like any other example (page). So the wait sees a fetch() still
+# on its way (a quiet DOM alone ended day 89's js-fetch before its list, 2 runs in 10 at a load of 4), a first script
+# in the head counts the page's open fetch and XMLHttpRequest calls; marionette-dom.py takes it out of the DOM it reads. Fenced from the session: no display, no D-Bus, its own runtime folder.
+# A page loading htmx.min.js gets the release's copy beside this file, as his site has it from day 79 (curl).
+set -u
+python3 -I -B -c 'import re, sys
+page = sys.stdin.read()
+count = ("<script id=\"dojo-wait\">window.__open = 0; { const f = window.fetch; window.fetch = (...a) => { __open++; "
+         "return f(...a).finally(() => __open--); }; const o = XMLHttpRequest.prototype.send; "
+         "XMLHttpRequest.prototype.send = function (...a) { __open++; this.addEventListener(\"loadend\", () => __open--); "
+         "return o.apply(this, a); }; }</script>")
+m = re.search(r"<head[^>]*>", page, re.I) or re.search(r"<html[^>]*>", page, re.I)
+sys.stdout.write(page[:m.end()] + count + page[m.end():] if m else count + page)' > index.html
+grep -q 'src="htmx.min.js"' index.html && [[ ! -e htmx.min.js ]] && cp "$(dirname "$0")/htmx.min.js" .
+tmp=$(mktemp -d) || exit 1
+python3 -I -B -c 'import functools, http.server as h
+s = h.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(h.SimpleHTTPRequestHandler, directory="."))
+print(s.server_port, flush=True)
+s.serve_forever()' > "$tmp/port" 2>/dev/null &
+server=$!
+trap 'kill "$server" 2>/dev/null; wait "$server" 2>/dev/null; rm -rf "$tmp"' EXIT
+for _ in {1..50}; do [[ -s $tmp/port ]] && break; sleep 0.1; done
+[[ -s $tmp/port ]] || { echo "dojo-standin: the server did not start" >&2; exit 1; }
+env -u WAYLAND_DISPLAY -u DISPLAY DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent XDG_RUNTIME_DIR="$tmp" \
+  python3 -I -B "$(dirname "$0")/marionette-dom.py" "http://127.0.0.1:$(< "$tmp/port")/index.html" "$tmp/profile" 2>/dev/null > "$tmp/dom" \
+  || { echo "dojo-standin: firefox could not load the page" >&2; exit 1; }
+bash "$(dirname "$0")/page" < "$tmp/dom"

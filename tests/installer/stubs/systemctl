@@ -1,0 +1,94 @@
+#!/bin/bash
+# systemctl of the fake Fedora: unit states are lines of $FKH/units — "enabled U", "active U",
+# "user-enabled U", "user-active U", "global-enabled U"; reboot is recorded, never done
+. /usr/local/bin/_lib.sh
+fkh_log "$*"
+a=" $* "
+if [[ -f $FKH/systemctl-fail ]]; then while IFS= read -r re; do [[ -n $re && $* =~ $re ]] && { echo "systemctl stub: forced failure ($re)" >&2; exit 1; }; done <"$FKH/systemctl-fail"; fi
+touch "$FKH/units"
+pre=""; [[ $a == *" --user "* ]] && pre=user-; [[ $a == *" --global "* ]] && pre=global-
+units=() verb=""
+for x in "$@"; do
+  case $x in
+    --user|--quiet|--now|-q|--no-block|--global|--system) ;;
+    is-enabled|is-active|enable|disable|cat|daemon-reload|reset-failed|start|stop|restart|set-default|reload|reboot|mask|show|list-units) [[ -z $verb ]] && verb=$x ;;
+    *) [[ -n $verb ]] && units+=("$x") ;;
+  esac
+done
+dm=/etc/systemd/system/display-manager.service
+case $verb in
+  is-enabled) q=1; [[ $a == *" --quiet "* || $a == *" -q "* ]] && q=0
+              for u in "${units[@]}"; do
+                if grep -qx "${pre}masked $u" "$FKH/units"; then ((q)) && echo masked; exit 1; fi
+                if grep -qx "${pre}static $u" "$FKH/units"; then ((q)) && echo static; exit 0; fi
+                grep -qx "${pre}enabled $u" "$FKH/units" || { ((q)) && echo disabled; exit 1; }
+              done
+              ((q)) && echo enabled; exit 0 ;;
+  mask)       for u in "${units[@]}"; do echo "${pre}masked $u" >>"$FKH/units"; done; exit 0 ;;
+  # (a unit still running for a while: $FKH/fail-busy-U = N — active N more times, then it ends)
+  is-active)  for u in "${units[@]}"; do
+                if [[ -f $FKH/fail-busy-$u ]]; then countdown "busy-$u" && continue; sed -i "/^active ${u//./\\.}\$/d" "$FKH/units"; exit 3; fi
+                grep -qx "${pre}active $u" "$FKH/units" || exit 3
+              done; exit 0 ;;
+  # (dnf's units: the running ones — "active U" — or, --state=exited,failed, the ended ones)
+  list-units) if [[ $a == *" --state=exited,failed "* ]]; then
+                awk '$1 == "ended" && $2 ~ /^fedokawaii-dnf-/ { print $2, "loaded", ($3 == 0 ? "active exited" : "failed failed"), $2 }' "$FKH/units"
+              else awk '$1 == "active" && $2 ~ /^fedokawaii-dnf-/ { print $2, "loaded active running", $2 }' "$FKH/units"; fi; exit 0 ;;
+  enable)     r=$(rcfor "enable-${units[0]:-x}" 0); ((r == 0)) || exit "$r"
+              for u in "${units[@]}"; do
+                grep -qx "${pre}enabled $u" "$FKH/units" || echo "${pre}enabled $u" >>"$FKH/units"
+                [[ $a == *" --now "* ]] && ! grep -qx "${pre}active $u" "$FKH/units" && echo "${pre}active $u" >>"$FKH/units"
+                if [[ -z $pre && $u == greetd.service ]]; then
+                  if [[ -L $dm && $(readlink "$dm") != */greetd.service ]]; then echo "Failed to enable unit: $dm already exists" >&2; exit 1; fi
+                  mkdir -p /etc/systemd/system; ln -sfn ../../../usr/lib/systemd/system/greetd.service "$dm"; fi
+              done; exit 0 ;;
+  disable)    for u in "${units[@]}"; do sed -i "/^${pre}enabled ${u//./\\.}\$/d" "$FKH/units"
+                [[ $a == *" --now "* ]] && sed -i "/^${pre}active ${u//./\\.}\$/d" "$FKH/units"
+                if [[ -z $pre && -L $dm && $(readlink "$dm") == */"$u" ]]; then rm -f "$dm"; fi
+              done; exit 0 ;;
+  start|restart) r=$(rcfor "start-${units[0]:-x}" 0); ((r == 0)) || exit "$r"
+              for u in "${units[@]}"; do grep -qx "${pre}active $u" "$FKH/units" || echo "${pre}active $u" >>"$FKH/units"; done; exit 0 ;;
+  stop)       for u in "${units[@]}"; do sed -i "/^${pre}active ${u//./\\.}\$/d; /^ended ${u//./\\.} /d" "$FKH/units"; done; exit 0 ;;
+  cat)        u=${units[0]:-}
+              if [[ -d /etc/systemd/system/$u.d ]]; then cat /etc/systemd/system/"$u".d/*.conf; exit 0; fi
+              [[ -f /etc/systemd/system/$u ]] && { cat "/etc/systemd/system/$u"; exit 0; }
+              has unitfiles "$u" && exit 0; exit 1 ;;
+  # show -p MainPID --value U: an active unit's process, read from $FKH/pid-U — one line per
+  # call while several are left (each call takes the first: a process that crashes and is
+  # started again shows a new one), the last line for ever after; 4242 when there is no file
+  # ($FKH/fail-show-silent = N: the next N `show` calls get no answer — PID 1 busy, a reload)
+  show)       countdown show-silent && { echo "Failed to get properties: Connection timed out" >&2; exit 1; }
+              prop="" u=""; set -- "${units[@]}"
+              while (($#)); do case $1 in -p|-P) prop=$2; shift 2 ;; --value) shift ;; *) u=$1; shift ;; esac; done
+              # (-P PROP U: what U's drop-ins in /etc set; ProtectHome none set: no — a manager's walls, none on yours)
+              if [[ $a == *" -P "* ]]; then
+                v=$(cat /etc/systemd/system/"$u".d/*.conf 2>/dev/null | sed -n "s/^$prop=//p" | tail -n1)
+                [[ -z $v && $prop == ProtectHome ]] && v=no
+                echo "$v"; exit 0
+              fi
+              # (-p ActiveState -p SubState -p ExecMainCode -p ExecMainStatus of dnf's unit: its end)
+              if [[ $prop == ExecMainStatus && $a == *" -p ActiveState "* ]]; then
+                r=$(awk -v u="$u" '$1 == "ended" && $2 == u { r = $3 } END { print r }' "$FKH/units")
+                # ($FKH/fail-end-late = N: seen running N more times before its end shows — a
+                # transaction that outlasts the first asks)
+                countdown end-late && r=""
+                if [[ -z $r ]]; then printf 'ActiveState=active\nSubState=running\nExecMainCode=0\nExecMainStatus=0\n'
+                elif ((r == 0)); then printf 'ActiveState=active\nSubState=exited\nExecMainCode=1\nExecMainStatus=0\n'
+                elif ((r > 128)); then printf 'ActiveState=failed\nSubState=failed\nExecMainCode=2\nExecMainStatus=%s\n' $((r - 128))
+                else printf 'ActiveState=failed\nSubState=failed\nExecMainCode=1\nExecMainStatus=%s\n' "$r"; fi
+                exit 0
+              fi
+              # (-p Wants -p After of prowlarr.service: the dependencies quadlet gave it, $FKH/pw-prowlarr-deps)
+              [[ $u == prowlarr.service && -f $FKH/pw-prowlarr-deps ]] && cat "$FKH/pw-prowlarr-deps"
+              if [[ $prop == MainPID ]]; then
+                grep -qx "${pre}active $u" "$FKH/units" || { echo 0; exit 0; }
+                f=$FKH/pid-$u
+                [[ -s $f ]] || { echo 4242; exit 0; }
+                head -n1 "$f"; (($(wc -l <"$f") > 1)) && sed -i 1d "$f"
+              fi; exit 0 ;;
+  reset-failed) for u in "${units[@]}"; do sed -i "/^ended ${u//./\\.} /d" "$FKH/units"; done; exit 0 ;;
+  set-default) echo "${units[0]:-}" >"$FKH/default-target"; exit 0 ;;
+  # ($FKH/reboot-terms: as a real shutdown does, the service that asked gets its TERM)
+  reboot)     date +%s >>"$FKH/rebooted"; [[ -f $FKH/reboot-terms ]] && { kill -TERM "$PPID"; sleep 0.2; }; exit 0 ;;
+esac
+exit 0

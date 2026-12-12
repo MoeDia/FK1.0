@@ -1,0 +1,69 @@
+# ~/.config/containers/systemd/prowlarr.container — rootless podman quadlet (Podman ≥ 5),
+# installed and kept current by setup.sh (setup and every update).
+# Runs on demand (see [Service] below). Web UI: `prowlarr` in a shell, or http://localhost:9696
+# while it runs · logs: journalctl --user -u prowlarr
+#
+# It runs in the image's non-root mode: you are uid 1000 inside (keep-id), so every file in
+# ~/.config/prowlarr stays yours, and the app holds no capabilities and can gain none
+# (s6 needs /run to belong to that user: the tmpfs). The API key is the one in
+# ~/.config/fedokawaii/secrets.sh, handed over as a podman secret — never in a file here.
+# No login: Prowlarr answers on this computer only (127.0.0.1), so its page opens straight
+# away — authentication "External", Prowlarr's own way of saying none is wanted (set here, it
+# outranks config.xml; the first visit asks nothing). Programs still need the API key.
+[Unit]
+Description=Prowlarr — indexer aggregator for Torrents
+
+[Container]
+Image=lscr.io/linuxserver/prowlarr:latest
+ContainerName=prowlarr
+UserNS=keep-id:uid=1000,gid=1000
+User=1000
+Group=1000
+Tmpfs=/run:U,exec
+NoNewPrivileges=true
+Timezone=local
+PublishPort=127.0.0.1:9696:9696
+# names through this machine's resolver, over TLS like all of them (lib/net.sh): pasta's forwarder as the
+# only nameserver (Podman's default adds the servers themselves behind it: plain DNS, seen by a sniff);
+# its address pinned, not left to Podman's default. So an ISP's NXDOMAIN for a tracker site (measured 4 Nov:
+# www.torrentdownloads.pro from the router's resolver) does not reach it: the system asks 1.1.1.1 and 9.9.9.9
+Network=pasta:--dns-forward,169.254.1.1
+DNS=169.254.1.1
+Volume=%h/.config/prowlarr:/config:Z
+Secret=prowlarr-api-key,type=env,target=PROWLARR__AUTH__APIKEY
+Environment=PROWLARR__AUTH__METHOD=External PROWLARR__AUTH__REQUIRED=DisabledForLocalAddresses PROWLARR__LOG__ANALYTICSENABLED=False
+# its page's warning "Allowed Hosts is not configured": it answers to these two names and no other (a web page
+# elsewhere that rebinds a name of its own to 127.0.0.1 gets HTTP 400: tried); the debug log it writes by default: off
+Environment=PROWLARR__SERVER__ALLOWEDHOSTS=localhost,127.0.0.1 PROWLARR__LOG__LEVEL=info
+# health: a quick check every 2 s while it starts (systemd counts it started once it
+# answers), then one every 5 minutes; three misses in a row restart it
+HealthCmd=curl -fsS -o /dev/null --max-time 10 http://127.0.0.1:9696/ping
+HealthInterval=5m
+HealthRetries=3
+HealthTimeout=15s
+HealthOnFailure=kill
+HealthStartupCmd=curl -fsS -o /dev/null --max-time 5 http://127.0.0.1:9696/ping
+HealthStartupInterval=2s
+HealthStartupRetries=150
+Notify=healthy
+
+# No wait for the network to be "online": quadlet's default is a dependency on
+# podman-user-wait-network-online.service, which polls the system's network-online.target for
+# up to 90 s — and nothing pulls that target in on a desktop's boot (NetworkManager-wait-online
+# runs only when something wants it), so every first start waited 90 s and then failed it.
+# Prowlarr answers on 127.0.0.1 only; the image is pulled by setup and update, not here.
+[Quadlet]
+DefaultDependencies=false
+
+[Service]
+# at a shut down: podman's own 10 s for Prowlarr to close its database, then the container's
+# removal — within 20 s (a service of yours has 10: user.conf.d)
+TimeoutStopSec=20
+# (a search still out when it is told to stop: podman ends it after its 10 s, 137: that is a stop, no failure on the list)
+SuccessExitStatus=137
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=600
+# No [Install]: Prowlarr runs only when it is wanted — a search in Torrents (kawa-torrents starts
+# it and it sleeps again afterwards) or `prowlarr` in a shell (its web page; `prowlarr stop`
+# when done). Idle, it would hold some 300 MB of memory for nothing.

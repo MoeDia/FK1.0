@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# kawa-bar — the bar's buttons, each lit (its class "active": its glyph and text drawn in
+# vermilion) while what a click on it opened is on screen. waybar runs it for its modules:
+#
+#   kawa-bar date | mode | menu
+#                                                 that item, drawn here (waybar JSON)
+#   kawa-bar ITEM -- CMD [ARG…]                   CMD's own line (its module's JSON), with
+#                                                 "active" added to its class while ITEM is lit
+#   kawa-bar --lit ITEM                           exit 0 while ITEM is lit, 1 when not
+#   . kawa-bar                                    (sourced) only defines bar_lit ITEM — for the
+#                                                 bar's long-running modules (kawa-timer,
+#                                                 kawa-mem, kawa-volume): no process started
+#
+# What lights each item: a marker in $XDG_RUNTIME_DIR holding its opener's pid (and, for a
+# dropdown, the script that asked kawa-menu for it). An item is lit only while that pid lives:
+# a marker left behind by an opener that was killed (even kill -9) or crashed lights nothing.
+# The panels and the dropdowns are the session's panel's (kawa-panel): it writes their marker
+# with its own pid as it shows one and takes it away as it hides it — the light is what is on
+# screen, not a guess.
+#   launcher    the launcher               kawa-launcher.open                 kawa-menu --launcher
+#   date        the calendar               kawa-drop.open  "PID kawa-calendar" (kawa-menu --drop)
+#   time        the timer's menu           kawa-drop.open  "PID kawa-timer"
+#   drives      the drives menu            kawa-drop.open  "PID kawa-drives"
+#   downloads   the downloads menu         kawa-drop.open  "PID kawa-downloads"
+#   weather     the forecast               kawa-drop.open  "PID kawa-weather"
+#   layout      the layout menu            kawa-drop.open  "PID kawa-tag"
+#   memory      btop                       kawa-term-btop.open               kawa-term --float --once btop
+#   volume      the sound panel            kawa-panel-sound.open              kawa-panel --sound
+#   brightness  the brightness slider      kawa-panel-brightness.open         kawa-panel --brightness
+#   mode, menu  quick settings             kawa-panel.open                    kawa-panel
+# Each opener writes its marker and pokes the bar as it opens, and takes it away and pokes
+# again however it ends (kawa-dwlstatus --poke: the module's signal, and a wake for the
+# long-running ones). While lit an item has no tooltip (an empty one: none): it would show
+# behind the menu its click opened.
+# Exit status: 0 printed (--lit: lit) · 1 not lit (--lit) · 2 misuse.
+
+# bar_lit ITEM — ITEM's menu or window is on screen now (bash alone: read, kill -0)
+bar_lit() {
+  local run=${XDG_RUNTIME_DIR:-/nonexistent} m p n
+  local -a marks
+  case $1 in
+    launcher)    marks=("kawa-launcher.open") ;;
+    date)        marks=("kawa-drop.open kawa-calendar") ;;
+    time)        marks=("kawa-drop.open kawa-timer") ;;
+    drives)      marks=("kawa-drop.open kawa-drives") ;;
+    downloads)   marks=("kawa-drop.open kawa-downloads") ;;
+    weather)     marks=("kawa-drop.open kawa-weather") ;;
+    layout)      marks=("kawa-drop.open kawa-tag") ;;
+    memory)      marks=("kawa-term-btop.open") ;;
+    volume)      marks=("kawa-panel-sound.open") ;;
+    brightness)  marks=("kawa-panel-brightness.open") ;;
+    mode)        marks=("kawa-drop.open kawa-quick") ;;   # (its own dropdown: do not disturb's)
+    menu)        marks=("kawa-panel.open") ;;
+    *)           return 1 ;;
+  esac
+  for m in "${marks[@]}"; do
+    p="" n=""
+    { read -r p n <"$run/${m%% *}"; } 2>/dev/null || continue
+    [[ $p =~ ^[1-9][0-9]*$ ]] || continue                 # (an empty or broken marker: nothing)
+    [[ $m != *' '* || $n == "${m#* }" ]] || continue       # (another script's dropdown)
+    kill -0 "$p" 2>/dev/null && return 0
+  done
+  return 1
+}
+# bar_push NAME LINE — a value pushed to the bar's long-running module NAME (volume,
+# brightness) the moment it changes, by whoever changed it (the panel's meter dragged, a key):
+# LINE into each $XDG_RUNTIME_DIR/kawa-bar.NAME.PID (a link to that module's fifo), opened
+# read-write so it never waits — bash alone, no process started; the module draws it at once
+bar_push() {
+  local f
+  for f in "${XDG_RUNTIME_DIR:-/nonexistent}/kawa-bar.$1".*; do
+    [[ -p $f ]] && kill -0 "${f##*.}" 2>/dev/null && { printf '%s\n' "$2" 1<>"$f"; } 2>/dev/null
+  done
+  return 0
+}
+[[ ${BASH_SOURCE[0]} != "$0" ]] && return 0
+
+set -u
+LC_ALL=C.UTF-8                      # English day and month names, whatever the system's language
+usage() { echo "usage: kawa-bar date|mode|menu · kawa-bar ITEM -- CMD… · kawa-bar --lit ITEM" >&2; exit 2; }
+case ${1:-} in
+  -h|--help) sed -n '2,/^# Exit status/{s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
+  --lit)     (($# == 2)) || usage; bar_lit "$2"; exit ;;
+  "")        usage ;;
+esac
+item=$1; shift
+lit=0; bar_lit "$item" && lit=1
+
+lit_json() {   # lit_json LINE — LINE (a module's JSON) with "active" added to its class, and its
+  local out=$1   # tooltip emptied (none), while lit
+  if ((lit)) && [[ -n $out ]]; then
+    while [[ $out =~ ^(.*\"tooltip\":\")(([^\"\\]|\\.)+)(\".*)$ ]]; do
+      out="${BASH_REMATCH[1]}${BASH_REMATCH[4]}"
+    done
+    if [[ $out =~ ^(.*\"class\":)\"([^\"]*)\"(.*)$ ]]; then
+      out="${BASH_REMATCH[1]}[\"${BASH_REMATCH[2]}\",\"active\"]${BASH_REMATCH[3]}"
+    elif [[ $out =~ ^(.*\"class\":\[)(.*)$ ]]; then
+      out="${BASH_REMATCH[1]}\"active\",${BASH_REMATCH[2]}"
+    elif [[ $out == *'}' ]]; then
+      out="${out%\}},\"class\":\"active\"}"
+    fi
+  fi
+  [[ -n $out ]] && printf '%s\n' "$out"
+  return 0
+}
+
+if (($#)); then                     # kawa-bar ITEM -- CMD…: the module's own line, "active" added
+  [[ $1 == -- && $# -ge 2 ]] || usage
+  shift
+  out=$("$@"); rc=$?
+  lit_json "${out%%$'\n'*}"
+  exit "$rc"
+fi
+
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/icons.sh"
+cls=""; ((lit)) && cls=',"class":"active"'
+case $item in
+  menu)  # quick settings' button: the arrow at the bar's right end (the design of 16 Nov 2026), in the
+         # accent, lit while they are open. It runs on (waybar's long-running module) and draws again only
+         # when woken: kawa-dwlstatus and the panel write a line into its fifo
+         # ($XDG_RUNTIME_DIR/kawa-bar.wake.PID) as the panel opens and as it closes. Bash alone: a read
+         # that waits, the marker read again (bar_lit); no process started, nothing while nothing changes
+         w=${XDG_RUNTIME_DIR:?}/kawa-bar.wake.$$
+         mkfifo -m 600 -- "$w" && exec {fd}<>"$w" || exit 1
+         trap 'rm -f -- "$w"' EXIT
+         trap 'exit 0' TERM HUP INT PIPE
+         while :; do
+           if ((lit)); then printf '{"text":"%s","class":"active"}\n' "$ICON_ARROW_DOWN_BAR" || exit 0
+           else printf '{"text":"%s"}\n' "$ICON_ARROW_DOWN_BAR" || exit 0; fi
+           IFS= read -r -u "$fd" _ || exit 0
+           while IFS= read -r -t 0 -u "$fd" _ && IFS= read -r -u "$fd" _; do :; done   # (every wake waiting: one look)
+           lit=0; bar_lit menu && lit=1
+         done ;;
+  date)  # "Thu 06 Nov": the day's and the month's short English names, the day of the month in two
+         # figures (ten characters always: nothing moves; the bar's face draws it in capitals)
+         printf -v d '%(%a %d %b)T' -1
+         printf '{"text":"%s"%s}\n' "$d" "$cls" ;;
+  mode)  # what is held back: the quiet bell while "do not disturb" is on (its end in the
+         # tooltip when it is timed: kawa-quick dnd), the monitor while a screen is shared;
+         # nothing otherwise (hidden). A click: do not disturb's own dropdown. Each a sign
+         # alone (9 × 9, a capital's height)
+         case $(makoctl mode 2>/dev/null) in
+           *sharing*)        lit_json "{\"text\":\"$ICON_SHARE_BAR\",\"class\":\"share\",\"tooltip\":\"sharing screen\"}" ;;
+           *do-not-disturb*) tip="do not disturb"
+                             if read -r end _ 2>/dev/null <"${XDG_RUNTIME_DIR:-/run/user/$UID}/kawa-dnd.until" \
+                                && [[ $end =~ ^[0-9]+$ ]] && ((end > EPOCHSECONDS)); then
+                               printf -v tip 'do not disturb until %(%-H:%M)T' "$end"
+                             fi
+                             lit_json "{\"text\":\"$ICON_TILE_BELL_OFF_BAR\",\"class\":\"dnd\",\"tooltip\":\"$tip\"}" ;;
+           *)                echo '{"text":""}' ;;
+         esac ;;
+  *)     usage ;;
+esac
+exit 0

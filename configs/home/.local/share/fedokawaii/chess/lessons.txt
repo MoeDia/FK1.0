@@ -1,0 +1,1779 @@
+# the lessons of kawa-chess, in the order of the year: lesson.py says how they are read, tools/check-chess-lessons.py holds them to the board
+=== the-board
+title: the board, and the rook
+minutes: 5
+source: Steps Method 1, lesson 1; chess.com Learn to Play
+
+@fen 8/8/8/8/8/8/8/K6k w - - 0 1
+@mark e4
+Sixty-four squares. The files run up the board, a to h; the ranks run across, 1 to 8. A square is named by its file, then its rank: this one is e4.
+
+White sits at the bottom. The corner at your right hand is always a light square.
+---
+@find e4 a1 h8 d5 g2 b7
+Find each square as it is named: type its name, or click it. You will use this on every move from now on.
+---
+A move is typed (Rd7), or clicked, piece then square, or made with the arrows and enter. Type when you can: the notation is how chess is read and written, and typing it teaches it.
+
+One thing said once. No one on record has gone from nothing to 1800 in a single year. This year is built to try it, and your numbers will say plainly where you stand.
+---
+@fen 8/8/8/8/3R4/8/8/K6k w - - 0 1
+@mark d1 d2 d3 d5 d6 d7 d8 a4 b4 c4 e4 f4 g4 h4
+The rook moves in straight lines, along its rank or its file, as far as the way is clear. It never jumps.
+---
+@fen 8/3p4/8/8/3R1P2/8/8/K6k w - - 0 1
+@try Rxd7 | Look up the d-file. Type Rxd7, or click the rook and then the pawn.
+It takes what stands in its way by landing on its square. Your own pawn on f4 blocks it: it cannot pass. Take the black pawn.
+---
+@fen 4k3/1p6/8/8/8/8/8/R3K3 w - - 0 1
+@try Ra7 | Stand on the pawn's rank with a clear way to it.
+A rook attacks along its lines. Attack the pawn on b7 from the side.
+
+=== the-bishop
+title: the bishop
+minutes: 3
+source: Steps Method 1; Seirawan, Play Winning Chess
+
+@fen 8/8/8/8/3B4/8/8/K6k w - - 0 1
+@mark a7 b6 c5 e3 f2 g1 c3 b2 a1 e5 f6 g7 h8
+The bishop moves on the diagonals, as far as the way is clear. This one stands on a dark square and stays on dark squares all its life.
+---
+@fen 4k3/8/2p5/8/8/5B2/8/4K3 w - - 0 1
+@try Bxc6+ | Follow the diagonal from f3 up to the left.
+Take the pawn on c6.
+---
+@fen 4k3/8/6p1/8/8/8/1B6/4K3 w - - 0 1
+The pawn on g6 stands on a light square. Your bishop on b2 runs on the dark ones: it can never take that pawn, however long it tries. Look at the colour first.
+
+=== the-queen
+title: the queen
+minutes: 2
+source: Steps Method 1; Seirawan, Play Winning Chess
+
+@fen 8/8/8/8/3Q4/8/8/K6k w - - 0 1
+@mark d1 d2 d3 d5 d6 d7 d8 a4 b4 c4 e4 f4 g4 h4 a7 b6 c5 e3 f2 g1 c3 b2 e5 f6 g7 h8
+The queen moves as a rook and as a bishop together: every line, any distance. She is your strongest piece, and the one you can least afford to lose.
+---
+@fen 4k3/8/1p3p2/8/3Q4/8/8/4K3 w - - 0 1
+@try Qxb6 Qxf6 | Any line that reaches a pawn with a clear way will do.
+Two pawns stand on her lines. Take one.
+
+=== the-king
+title: the king
+minutes: 2
+source: Steps Method 1; Seirawan, Play Winning Chess
+
+@fen 8/8/8/8/3K4/8/8/7k w - - 0 1
+@mark c3 d3 e3 c4 e4 c5 d5 e5
+The king moves one square, any way. He is not strong, but the whole game is about him: trap him and you have won.
+---
+@fen 8/8/8/3k4/8/3K4/8/8 w - - 0 1
+@mark c4 d4 e4
+@try Kc3 Ke3 Kd2 Kc2 Ke2 | c4, d4 and e4 are closed: he may not step next to the other king.
+Two kings can never stand side by side. The three squares between these two are closed to both. Move the white king.
+
+=== the-knight
+title: the knight
+minutes: 4
+source: Steps Method 1; Seirawan, Play Winning Chess
+
+@fen 8/8/8/8/3N4/8/8/K6k w - - 0 1
+@mark b3 b5 c2 c6 e2 e6 f3 f5
+The knight jumps: two squares in a line, then one to the side, an L. He lands on these squares and touches nothing between. Nothing blocks him. He always lands on the other colour.
+---
+@fen 4k3/8/2p5/8/3N4/8/8/4K3 w - - 0 1
+@try Nxc6 | Two up, one to the left.
+Take the pawn on c6.
+---
+@fen 7k/8/4p3/8/8/8/8/N3K3 w - - 0 1
+@try Nb3 Nc2 | From the corner he has two squares only.
+A knight in the corner reaches little. Bring him out.
+---
+@fen 7k/8/8/8/3p4/8/2N5/4K3 w - - 0 1
+@try Nxd4 | Two up, one to the right.
+A knight's moves are the hardest to see at first, so look for them on purpose. Take the pawn.
+
+=== the-pawn
+title: the pawn
+minutes: 4
+source: Steps Method 1, the pawn; Seirawan, Play Winning Chess
+
+@fen 4k3/pppppppp/8/8/8/8/PPPPPPPP/4K3 w - - 0 1
+@mark e3 e4
+The pawn moves straight ahead, one square; from its first square it may go two. It never goes back, and anything in front of it blocks it.
+---
+@fen 4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1
+@try exd5 | A pawn takes one square diagonally forward: exd5.
+The pawn does not take straight ahead: it takes diagonally. Take the black pawn.
+---
+@fen 4k3/8/8/4p3/4P3/8/8/4K3 w - - 0 1
+Two pawns face to face block each other: neither can move or take.
+---
+@fen 8/4P3/8/8/8/8/k7/4K3 w - - 0 1
+@try e8=Q+ | Move it to the last rank: type e8=Q.
+A pawn that reaches the last rank becomes a queen, a rook, a bishop or a knight: your choice, nearly always the queen.
+
+=== the-first-whole-game
+title: your first whole game
+minutes: 3
+source: Steps Method 1; chess.com Learn to Play
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+@mark d1 d8
+The rooks in the corners, then knights, then bishops; the queen on her own colour, so d1 for White, d8 for Black; the king beside her; the pawns in front. White moves first, then turn about. You may never pass, and a piece taken stays off.
+---
+@play e4 e5 Nf3 Nc6
+Each side brings something out. You know how every piece moves now: that is all you need for your first whole game. The goal, for now, is simply to take what you safely can. This week they have no queen.
+
+=== check
+title: check
+minutes: 3
+source: Steps Method 1, check; lichess Learn: out of check
+
+@fen 4k3/8/8/8/8/8/8/4RK2 b - - 0 1
+The white rook attacks the black king along the e-file: that is check. A king may never stay attacked and may never step into attack: check must be answered at once.
+---
+@fen 4k3/4p3/8/8/8/8/4qP2/4K3 w - - 0 1
+@try Kxe2 | Nothing guards the queen.
+There are three answers. First: take what gives the check.
+---
+@fen 6k1/8/8/8/8/5n2/8/4K3 w - - 0 1
+@try Ke2 Kf2 Kf1 Kd1 | d2 is covered by the knight as well. Step somewhere else.
+Second: move the king away. A knight's check can never be blocked: he jumps.
+---
+@fen 7k/8/8/8/2B5/8/8/4K2r w - - 0 1
+@try Bf1 | The bishop can stand between the rook and the king.
+Third: put something between. Your king guards f1, so the rook cannot take without losing itself.
+
+=== checkmate
+title: checkmate
+minutes: 4
+source: Steps Method 1, the mate lessons; Silman, Complete Endgame Course, part one
+
+@fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1
+@try Rd8# | The rook goes to the last rank.
+When the king is in check and none of the three answers exists, it is checkmate and the game is over. The black king is hemmed in by his own pawns. Mate him.
+---
+@fen 7k/6pp/8/8/8/8/8/K5Q1 w - - 0 1
+Qxg7 here would be check, but the king simply takes the queen. A check is nothing by itself: every answer has to be closed.
+---
+@fen 7k/6pp/8/8/8/8/1B6/K5Q1 w - - 0 1
+@try Qxg7# | On g7 the bishop guards her.
+With a bishop on the long diagonal the queen on g7 is guarded. Now it is mate.
+---
+@fen 4k3/8/4K3/8/8/8/8/7R w - - 0 1
+@try Rh8# | Check along the last rank.
+Your king takes the squares in front of his; the rook gives the check. Two pieces, working together.
+
+=== stalemate
+title: stalemate
+minutes: 3
+source: Silman, Complete Endgame Course, part one (stalemate awareness); Steps Method 1, the draw
+
+@fen 7k/5Q2/6K1/8/8/8/8/8 b - - 0 1
+Black to move. He is not in check, and he has no legal move at all. That is stalemate: the game is a draw, and white, with everything, gets half a point.
+---
+@fen 7k/8/6K1/8/8/8/5Q2/8 w - - 0 1
+@try Qf8# | Qf7 would leave him no move and no check: stalemate. A queen check on the last rank is the mate.
+Your move. Look for the mate, and check that you are not about to do what you just saw.
+
+=== castling
+title: castling
+minutes: 3
+source: Steps Method 1, castling; chess.com Learn to Play
+
+@fen r3k2r/pppppppp/8/8/8/8/PPPPPPPP/R3K2R w KQkq - 0 1
+@try O-O O-O-O | Type O-O, or click the king and then g1.
+Once a game, the king moves two squares towards a rook, and the rook jumps over to his other side. It hides the king and brings the rook out, in one move. O-O is the short side, O-O-O the long. Castle.
+---
+Not allowed: if the king or that rook has moved; if anything stands between them; if the king is in check; if he would cross or land on an attacked square.
+---
+@fen r3k2r/pppppppp/b7/8/8/8/PPPP1PPP/R3K2R w KQkq - 0 1
+@try O-O-O | The bishop on a6 looks at f1: he may not cross it. The other side is free.
+The short way is closed to you here. Castle the other way.
+
+=== en-passant
+title: en passant
+minutes: 2
+source: Steps Method 1, en passant; lichess Learn
+
+@fen 4k3/3p4/8/4P3/8/8/8/4K3 b - - 0 1
+@play d5
+A pawn that moves two squares can be taken as if it had moved one, by a pawn already on its fifth rank. Black has just played d7 to d5.
+---
+@fen 4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2
+@try exd6 | Your pawn moves diagonally to d6, behind the black pawn, and the black pawn goes.
+Take it, now or never: the right lasts one move.
+
+=== promotion
+title: promotion
+minutes: 3
+source: Steps Method 1; Silman, Complete Endgame Course, part one
+
+@fen 8/P7/8/8/8/8/k7/4K3 w - - 0 1
+@try a8=Q | a8, then the queen: type a8=Q.
+A pawn on the last rank must become a queen, rook, bishop or knight. You may have two queens or more. Every pawn is a queen waiting: that is why endings are fought over pawns.
+---
+@fen 8/8/8/8/8/8/2k1p3/4K3 b - - 0 1
+@flip
+@try Kd3 | Stand beside the pawn; the white king must then give way.
+Your pawn is one step away and the white king stands on e1. Walk your king up beside it.
+
+=== notation-and-draws
+title: notation and draws
+minutes: 4
+source: FIDE Laws of Chess, Appendix C; Steps Method 1, notation and the draw
+
+@fen r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3
+@try Bb5 Bc4 | A bishop to b5 is Bb5, to c4 is Bc4.
+K Q R B N name the pieces; a pawn has no letter. Nf3: a knight to f3. X takes: Bxc6. + is check, # is mate. If two knights can reach a square, say which: Nbd2. Type a bishop move.
+---
+@fen 7k/8/8/8/8/8/8/K7 w - - 0 1
+A game is also drawn by stalemate; when neither side has enough to mate; by agreement; when the same position comes three times; when fifty moves pass with no capture and no pawn move. This program ends the game on all of these by itself, as chess.com does.
+
+=== what-they-are-worth
+title: what the pieces are worth
+minutes: 3
+source: Seirawan, Play Winning Chess (force); Steps Method 1, favourable exchange
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+Pawn 1, knight 3, bishop 3, rook 5, queen 9. The king has no price: he is never taken. At your level most games are decided by who has more of these.
+
+Add it up before any trade. A rook for a knight: you give 5, you get 3. A queen for a rook: you give 9, you get 5.
+---
+@fen 6k1/5ppp/8/8/3q4/8/2R2PPP/6K1 w - - 0 1
+@try Rc8+ | Look at the last rank. A check first.
+His queen is worth more than your rook, but nothing says you must run. Rc8+ forces her to block on d8, and then you take her.
+
+=== free-pieces
+title: free pieces
+minutes: 4
+source: Steps Method 1, attack and capture, and its three questions; Lichess theme hangingPiece
+
+@fen rnbqkb1r/pppp1ppp/8/4p3/4n3/2N5/PPPP1PPP/R1BQKBNR w KQkq - 0 3
+@try Nxe4 | Your knight on c3 reaches e4.
+Every move, three questions: can I win material, can I mate, is a piece of mine in danger? Free means nothing guards it. Take the knight.
+---
+@fen r1bqkb1r/pppp1ppp/2n2n2/4p3/4P3/3P4/PPP2PPP/RNBQKBNR w KQkq - 0 1
+The black knight attacks your pawn on e4, but your pawn on d3 guards it. If he takes, you take back: his knight for your pawn. A guarded piece is not free.
+---
+@fen rnbqk1nr/pppp1ppp/8/b3p3/4P3/8/PPPQ1PPP/RNB1KBNR w KQkq - 0 1
+@try Qxa5 | Follow the diagonal. Nothing guards the bishop.
+His bishop attacks your queen. But look: nothing guards the bishop. Take it.
+---
+@drill hangingPiece 5 -200
+Five from real games. Something is hanging in each.
+
+=== attack-and-defence
+title: attack and defence
+minutes: 3
+source: Steps Method 1, defending; Heisman, Everyone's 2nd Chess Book
+
+@fen 4k3/8/8/3n4/8/8/2P5/4K3 w - - 0 1
+@try c4 | Push the pawn so that it attacks the knight, on a square he does not attack.
+To attack is to threaten to take. A pawn attacking a knight wins time: he must move. Attack him.
+---
+@fen 4k3/8/8/3n4/2P5/8/8/4K3 b - - 0 1
+@flip
+@any
+@try Nb4 Nb6 Nc3 Nc7 Ne3 Ne7 Nf4 Nf6 | A knight move saves him.
+Attacked, you have four answers: move away, guard it, block the line, take the attacker. Here only the first is left: move the knight.
+---
+@fen 4k3/8/8/8/1r6/8/1P6/1R2K3 b - - 0 1
+@any
+@try Ra4 Rc4 Rd4 Re4+ Rf4 Rg4 Rh4 Rb5 Rb6 Rb7 Rb8 Rb3 | Rxb2 Rxb2: you give 5 for 1. Leave the pawn alone.
+The white rook guards the pawn on b2. Look before you take: move your rook anywhere but there.
+
+=== counting
+title: counting
+minutes: 4
+source: Heisman, Is it safe? (counting); Steps Method 1, favourable exchange
+
+@fen 4k3/8/5n2/3p4/8/2N1N3/8/4K3 w - - 0 1
+@try Ncxd5 Nexd5 | Two attackers, one guard: start.
+Count who attacks a square and who guards it. Two knights attack d5, one knight guards it. You take, he takes, you take: you are a whole knight ahead.
+---
+@fen 4k3/4n3/5n2/3p4/8/2N1N3/8/4K3 w - - 0 1
+Two attackers, two guards. You take, he takes, you take, he takes: two knights gone for a pawn and a knight. When the guards match the attackers, do not start.
+---
+@fen 3r2k1/5ppp/8/3p4/8/8/3R1PPP/3R2K1 w - - 0 1
+@try Rxd5 | Two rooks against one guard.
+Rooks stacked on one file count as two. Rxd5 Rxd5 Rxd5: a pawn and a rook for a rook.
+---
+@drill hangingPiece 5 -150
+Count before each capture.
+
+=== good-and-bad-trades
+title: good trades, bad trades
+minutes: 3
+source: Seirawan, Play Winning Chess (force); Silman, Complete Endgame Course
+
+@fen 4k3/8/8/3n4/8/2B5/8/4K2R w - - 0 1
+A knight and a bishop are worth about the same: trading one for the other is fair. When you are ahead, fair trades are good, for what is left wins alone. When you are behind, avoid them.
+---
+@fen 6kr/8/8/8/8/8/1Q6/6KR w - - 0 1
+@try Rxh8+ | His king guards h8, your rook goes first and the trade is done.
+You have a queen more. Trade the rooks and nothing is left to fight you.
+
+=== when-not-to-take
+title: when not to take
+minutes: 3
+source: Heisman, Everyone's 2nd Chess Book; Steps Method 1, defending
+
+@fen rnbqkbnr/ppp2ppp/3p4/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3
+@try d4 Nc3 Bc4 Bb5 | The pawn on e5 is guarded by d6. Nxe5 dxe5 gives 3 for 1. Bring a piece out instead.
+The e5 pawn looks loose. But look what guards it. Leave it, and bring something out.
+---
+@fen 6k1/5ppp/8/8/8/1q6/5PPP/1Q4K1 w - - 0 1
+@try Qxb3 | Nothing guards the black queen.
+Sometimes the answer is simply yes. The rule was: look. Not: be afraid.
+
+=== the-simplest-plan
+title: the simplest plan
+minutes: 2
+source: Seirawan, Play Winning Chess; Chernev, Logical Chess: Move by Move
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+@play e4 e5 Nf3 Nc6 Bc4 Nf6 O-O
+A pawn in the centre; knights and bishops out; the king castled; take everything left free; leave nothing of yours free; when ahead, trade; then mate. Watch the first of it.
+
+=== the-back-rank
+title: the back rank
+minutes: 3
+source: Steps Method 1, mate; Lichess theme backRankMate
+
+@fen 6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1
+@try Ra8# | Straight up to the last rank.
+The king stands behind his own pawns, and no square is left to him. A rook on the last rank is mate: the most common mate there is.
+---
+@fen 3r2k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1
+@try Rxd8# | Take the rook, and it is mate.
+His rook guards the rank, but nothing guards his rook.
+---
+@fen 6k1/5p1p/6p1/8/8/8/5PPP/R5K1 w - - 0 1
+@try g3 g4 h3 h4 f3 f4 | A pawn move in front of your king gives him a square.
+Your king has the same problem. Make him a square before you need it.
+---
+@drill backRankMate 5 -200
+Now you find them.
+
+=== mate-in-one
+title: mate in one
+minutes: 4
+source: Polgár, Chess: 5334 Problems (mates in one); Steps Method 1
+
+@fen r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4
+@try Qxf7# | The queen lands on f7, guarded by the bishop.
+Look at what stands round the king and what guards it. Only the king guards f7, and your bishop backs the queen. The scholar's mate.
+---
+@fen rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3
+This one has happened already: white opened his own king in two moves, and the queen mates. The fool's mate, the shortest game there is.
+---
+@drill mateIn1 8 -200
+Eight mates in one. Go through the checks you can give, and of each ask: can he answer?
+
+=== the-ladder
+title: the ladder
+minutes: 3
+source: Silman, Complete Endgame Course, part one (the staircase)
+
+@fen 8/8/8/4k3/8/8/R7/1R2K3 w - - 0 1
+@play Rb5+ Kd6 Ra6+ Kc7
+Two rooks mate alone. One holds a rank, the other checks on the next; he steps back; they swap. It climbs like a ladder. When he comes near a rook, slide it far away along its rank and carry on.
+---
+@fen 8/k7/7R/8/8/8/8/4K1R1 w - - 0 1
+@try Rg7+ | One rook holds the sixth. The other checks on the seventh.
+He is on the seventh, and the sixth is closed to him.
+---
+@fen 1k6/6R1/7R/8/8/8/8/4K3 w - - 0 1
+@try Rh8# | The seventh is held: the last rank is the mate.
+One more.
+
+=== king-and-queen
+title: king and queen against king
+minutes: 5
+source: Silman, Complete Endgame Course, part one (the box)
+
+@fen 8/8/8/4k3/8/8/8/3QK3 w - - 0 1
+@arrow d1d3
+You must know this by the end of the week. Put the queen a knight's jump from his king: he is in a box. Each time he steps back, follow by a knight's jump: the box shrinks.
+---
+@fen 7k/4Q3/8/8/8/8/8/K7 b - - 0 1
+He has g8 and back, nothing more. Stop shrinking. This is the moment people stalemate him. Now your king walks up; the queen only waits.
+---
+@fen 6k1/8/5QK1/8/8/8/8/8 w - - 0 1
+@try Qd8# | The queen to the last rank.
+Your king takes the seventh rank's squares. The mate.
+---
+In this week's games you do it against the engine at its full defence: under twenty moves.
+
+=== king-and-rook
+title: king and rook against king
+minutes: 5
+source: Silman, Complete Endgame Course, part one (the box, opposition)
+
+@fen 8/8/8/4k3/8/8/8/R3K3 w - - 0 1
+A rook cannot make a small box alone: your king helps all the way. Cut him off with the rook, bring your king opposite his, then check: he must step back a rank.
+---
+@fen 4k3/8/4K3/8/8/8/8/7R w - - 0 1
+@try Rh8# | Check along the last rank.
+Kings face each other with one square between: that is the moment to check.
+---
+@fen 3k4/8/4K3/8/8/8/8/7R w - - 0 1
+@any
+@try Rg1 Rf1 Rh2 Rh3 Rh4 Rh5 | Not a check yet: he would step out. A quiet rook move along the file, staying far away.
+Not opposite yet. A waiting move with the rook: he must move, and whichever way he goes, you are closer.
+---
+In this week's games: under thirty moves. The fifty-move rule is watching.
+
+=== do-not-stalemate
+title: do not stalemate
+minutes: 3
+source: Silman, Complete Endgame Course, part one (stalemate awareness)
+
+@fen 7k/8/6K1/8/8/8/8/4Q3 w - - 0 1
+@try Qe8# | The queen to the last rank: check, and he has nothing.
+Every won ending has one last danger. Before each move near the end, look at his king: does he have a square? No square and no check, and you have thrown it away.
+---
+@fen 7k/8/8/6K1/8/8/8/5Q2 w - - 0 1
+@try Kg6 Kh6 | Qf7 would stalemate him at once. Bring the king, and leave him g8.
+g8 and h7 are his. Leave him a square until the mate.
+---
+@fen k7/8/1K6/8/8/8/8/5Q2 w - - 0 1
+@try Qf8# | A check along the last rank, your king covering the rest.
+He is cornered.
+
+=== is-it-safe
+title: is it safe?
+minutes: 4
+source: Heisman, "Is it safe?" and Everyone's 2nd Chess Book; Steps Method's three questions
+
+@fen r1bqkbnr/ppp2ppp/2np4/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 0 4
+@try O-O d3 c3 Nc3 | Bxf7+ Kxf7: your bishop for a pawn. Something quieter.
+Ask of every move you are about to play: if I play this, can he reply with a check, a capture or a threat that I cannot meet? Assume yes, and try to prove yourself wrong. Bxf7+ looks fierce. Play something safe instead.
+---
+@fen rnb1kbnr/pppp1ppp/5q2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3
+Then, when he has moved, ask: what does that move do? What does it attack, what does it stop guarding? His queen came to f6 and looks at your knight. Count: your queen and your g-pawn guard it. No threat. Carry on.
+---
+This is the difference between hope and chess. The games this week ask only that: not one piece given away.
+@drill hangingPiece 4 -100
+
+=== the-blunder-check
+title: the blunder check
+minutes: 3
+source: Heisman, Everyone's 2nd Chess Book; Steps Method 1, defending
+
+@fen r5k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1
+@try g3 g4 h3 h4 f3 f4 | Rd7 Ra1 is mate. Your rook is all that guards your last rank.
+Before you let go of the piece, play the move in your head and look again. Your rook looks free to go. What is it holding? Make the safe move.
+---
+@fen r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4
+In time it takes one breath: what have I left unguarded, which of his pieces can now get somewhere? That breath is worth more than an hour of openings.
+
+=== loose-pieces
+title: loose pieces
+minutes: 3
+source: Heisman, Hope Chess vs Real Chess (seeds of tactical destruction); Lichess theme hangingPiece
+
+@fen r1b1k2r/ppppqppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPPQPPP/R1B1K2R w KQkq - 6 6
+A piece nothing guards is loose. A loose piece is not lost yet, but nearly every tactic aims at one. Look at your own after each move, and his before each move: the two lists change all the time.
+---
+@drill hangingPiece 5 -50
+One is loose in each of these.
+
+=== the-centre
+title: the centre
+minutes: 3
+source: Seirawan, Play Winning Chess (space); Chernev, Logical Chess: Move by Move
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+@mark d4 e4 d5 e5
+@try e4 d4 | One of the two pawns that stands in front of the king or queen.
+These four squares: a knight there reaches eight squares, on the edge four. Put a pawn on one; it also opens the way for your bishop and queen.
+
+=== pieces-out
+title: pieces out
+minutes: 3
+source: Chernev, Logical Chess: Move by Move; Seirawan, Winning Chess Openings
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+@play e4 e5 Nf3 Nc6 Bc4 Bc5
+@try O-O d3 c3 Nc3 | Castle, or bring another piece, or back up the centre.
+In the opening every move brings something new out: knights first, for they know where they go; then bishops. Each piece once. Look at how little is left to do.
+
+=== king-home
+title: the king goes home
+minutes: 3
+source: Seirawan, Play Winning Chess; Chernev, Logical Chess: Move by Move
+
+@fen r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 b kq - 0 6
+@flip
+@try O-O | Castle: the king to g8.
+The centre is where the fight opens: a king left there is a target. Castle before the tenth move, nearly always on the short side.
+
+=== opening-sins
+title: three sins of the opening
+minutes: 3
+source: Seirawan, Winning Chess Openings; Chernev, Logical Chess: Move by Move
+
+@fen r1bqkbnr/pppp1ppp/2n5/4p2Q/4P3/8/PPPP1PPP/RNB1KBNR b KQkq - 2 3
+@flip
+@try Nf6 | A move that attacks her and brings something out.
+The queen out early: she gets chased, and every chase is a free move for him. The same piece moved twice while the rest sleep. Pawns grabbed while the king stands in the middle. Chase this queen.
+
+=== two-at-once
+title: two at once
+minutes: 3
+source: Steps Method 1 (double attack) and 2; Seirawan, Winning Chess Tactics
+
+@fen 4k3/b7/8/8/8/8/8/3QK3 w - - 0 1
+@try Qa4+ | A check that also looks along the a-file.
+One move attacks two things: he can only save one. Every tactic is some form of this. Here: his king and his bishop, on one queen move.
+---
+@drill fork 4 -150
+Find the double attack.
+
+=== the-knights-fork
+title: the knight's fork
+minutes: 3
+source: Steps Method 2; Lichess theme fork
+
+@fen r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1
+@try Nc7+ | From c7 he reaches both e8 and a8.
+The knight's fork is the most common and the easiest to miss, because he does not look along a line: you have to look for him.
+---
+@fen 4q1k1/8/8/3N4/8/8/8/K7 w - - 0 1
+@try Nf6+ | Which square touches both g8 and e8?
+King and queen.
+---
+@drill fork 6 -100
+A knight's jump away from two things: every move, look.
+
+=== the-queens-fork
+title: the queen's fork
+minutes: 2
+source: Steps Method 2; Lichess theme fork
+
+@fen 4k3/8/7b/8/8/8/8/3QK3 w - - 0 1
+@try Qh5+ | A check that also looks at the bishop.
+She attacks along eight lines, so she forks whatever is loose. The favourite: a check and a loose piece.
+---
+@drill fork 4 -100
+Loose piece plus check.
+
+=== the-pawns-fork
+title: the pawn's fork
+minutes: 2
+source: Steps Method 2; Lichess theme fork
+
+@fen 4k3/8/8/2n1n3/8/3P4/8/4K3 w - - 0 1
+@try d4 | Push it between them.
+A pawn is the cheapest attacker: whatever it forks, it wins, for it costs nothing to lose.
+
+=== the-pin
+title: the pin
+minutes: 3
+source: Steps Method 2; Seirawan, Winning Chess Tactics
+
+@fen 4k3/8/2n5/8/8/3B4/8/4K3 w - - 0 1
+@try Bb5 | The knight stands on the line from b5 to the king.
+A long-range piece attacks a piece and, behind it, the king. The piece in between may not move at all: it is pinned. Pin the knight.
+---
+@fen 4k3/8/2n5/1B6/8/8/3P4/4K3 w - - 0 1
+@try d4 | Bring the pawn up to attack him.
+A pinned piece cannot run. Attack it with something cheap: d4, then d5.
+---
+@drill pin 4 -150
+Find the pin.
+
+=== pinned-to-the-queen
+title: pinned to the queen
+minutes: 3
+source: Steps Method 2; Seirawan, Winning Chess Tactics
+
+@fen rnbqkb1r/ppp2ppp/3p1n2/4p3/4P3/3P1N2/PPP2PPP/RNBQKB1R w KQkq - 0 4
+@try Bg5 | The bishop looks through f6 at d8.
+With a queen behind, the piece may legally move, but then she falls. It guards nothing now. That is your weapon; his bishop can do the same to you.
+
+=== using-a-pin
+title: using a pin
+minutes: 3
+source: Seirawan, Winning Chess Tactics; Lichess theme pin
+
+@fen r2qkb1r/ppp2ppp/2np1n2/4p1B1/4P1b1/2NP1N2/PPP2PPP/R2QKB1R w KQkq - 2 6
+@try Nd5 | Another attacker on the pinned knight.
+A pinned piece guards nothing and cannot run. Add attackers until it falls: on f6 here.
+---
+@drill pin 5 -100
+Use each pin.
+
+=== the-skewer
+title: the skewer
+minutes: 2
+source: Seirawan, Winning Chess Tactics; Lichess theme skewer
+
+@fen 8/1q6/2k5/8/8/3B4/8/4K3 w - - 0 1
+@try Be4+ | A check along the long diagonal, with the queen behind him.
+The pin turned round: the valuable piece stands in front, attacked, and when it moves, what is behind it is taken.
+---
+@drill skewer 4 -100
+Line them up.
+
+=== discovered-attack
+title: the discovered attack
+minutes: 3
+source: Seirawan, Winning Chess Tactics; Lichess theme discoveredAttack
+
+@fen r5k1/4qppp/8/8/4B3/8/8/4R1K1 w - - 0 1
+@try Bxh7+ | The bishop moves with check; the rook behind it now sees the queen.
+One piece moves and uncovers another behind it: two attacks in one move. If the piece that moves also gives check, he has no time for the other.
+---
+@drill discoveredAttack 4 -100
+What is behind what?
+
+=== discovered-check
+title: discovered check
+minutes: 2
+source: Seirawan, Winning Chess Tactics; Lichess theme discoveredCheck
+
+@fen 4k3/8/1q6/8/8/4B3/8/4R1K1 w - - 0 1
+@try Bxb6+ | The bishop takes the queen; the rook behind it gives check.
+When the piece that moves uncovers check, it may go anywhere, take anything: he must first answer the check.
+---
+@drill discoveredCheck 3 -100
+The moving piece is free.
+
+=== how-to-find-mate-in-two
+title: how to find mate in two
+minutes: 4
+source: Polgár, Chess: 5334 Problems (mates in two); Steps Method 2
+
+@fen rr4k1/5ppp/8/8/8/1Q6/5PPP/1R4K1 w - - 0 1
+@try Qxb8+ | A queen for a rook, with check: he has only one answer.
+Do not search moves; search the king. Which squares are his? Where would a mate land? Then: which check drives him to it, or takes away the last guard? The sacrifice is fine, if the answer is forced.
+---
+@play Rxb8
+@try Rxb8# | The last guard has gone.
+He had one answer. Now the mate.
+---
+@drill mateIn2 6 -200
+Start from where the king stands.
+
+=== the-scholars-mate
+title: the scholar's mate
+minutes: 2
+source: Steps Method 1; Chernev, Logical Chess: Move by Move
+
+@fen r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3
+@flip
+@try g6 Qe7 Qf6 | f7 must be guarded, or the queen shut out.
+Half of everyone you will meet below a thousand tries this. Queen and bishop both look at f7, guarded by the king alone. Stop it: you will win time on the queen next.
+
+=== the-early-queen
+title: the early queen
+minutes: 3
+source: Seirawan, Winning Chess Openings; Lichess theme attackingF2F7
+
+@fen r1bqkbnr/pppp1p1p/2n3p1/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR b KQkq - 1 4
+@flip
+@try Nf6 | The knight shuts the f-file and comes out in one move.
+She comes back to f3: f7 again. A developing move that blocks her is worth two. Now you are ahead in the race; she will have to move again.
+
+=== smothered-mate
+title: the smothered mate
+minutes: 3
+source: Polgár, Chess: 5334 Problems; Lichess theme smotheredMate
+
+@fen r6k/6pp/7N/8/8/1Q6/8/6K1 w - - 0 1
+@try Qg8+ | The queen lands next to him, guarded by the knight; only the rook can take her.
+A king with no squares, his own pieces around him: a knight's check is mate. Sometimes you give the queen to fill his last square.
+---
+@play Rxg8
+@try Nf7# | The knight, and he has walled himself in.
+His own rook closed the door.
+---
+@drill smotheredMate 3 -100
+Look for the knight.
+
+=== key-squares
+title: key squares
+minutes: 4
+source: Silman, Complete Endgame Course, parts two and three (king and pawn)
+
+@fen 8/8/3K4/8/4P3/8/5k2/8 w - - 0 1
+@mark d6 e6 f6
+@try e5 Ke6 Ke5 Kd5 | The king stands on a key square already: nothing can stop you now.
+Every pawn has key squares: two ranks ahead of it, and the files beside. Get your king onto one and the pawn queens, whoever is to move. No pawn move is hurried: the king first.
+
+=== the-opposition
+title: the opposition
+minutes: 4
+source: Silman, Complete Endgame Course, part two (opposition)
+
+@fen 4k3/8/4K3/4P3/8/8/8/8 b - - 0 1
+Kings face each other, one square between, and it is his move: he must give way. That is the opposition, and in pawn endings it is everything.
+@play Kd8
+---
+@try Kf7 | Past him on the side he left: your pawn walks home.
+He stepped aside. Go past him on the other side.
+---
+@fen 8/8/4k3/8/4K3/8/4P3/8 w - - 0 1
+@try e3 | A pawn step costs nothing and gives him the move.
+A pawn further back holds a spare move. Spend it, and he has to give way.
+
+=== the-square
+title: the square of the pawn
+minutes: 3
+source: Silman, Complete Endgame Course, part three; Steps Method 3
+
+@fen 8/8/8/8/P3k3/8/8/K7 b - - 0 1
+@mark a8 e8 e4
+@flip
+@try Kd5 Kd4 | Step towards the corner.
+Draw a square from the pawn to the last rank, as wide as the pawn has left to run. If his king can step into it, he catches the pawn. You are in the square: go.
+
+=== pawn-races
+title: pawn races
+minutes: 3
+source: Silman, Complete Endgame Course, part six (pawn races); Steps Method 3
+
+@fen 8/8/8/7P/p7/8/1k6/6K1 w - - 0 1
+@try h6 | Run: the first queen on the long diagonal covers a1.
+Count the moves each pawn needs. The first to queen often stops the other, or takes it at once: here a queen on h8 looks at a1.
+---
+@drill promotion 3 -100
+Count first.
+
+=== your-opening-as-white
+title: your opening as White
+minutes: 4
+source: Seirawan, Winning Chess Openings; Chernev, Logical Chess: Move by Move
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+@play e4 e5 Nf3 Nc6 Bc4 Bc5
+@try c3 d3 O-O | c3 and d4 is the plan; d3 and O-O the quiet way.
+The Italian game. e4, Nf3, Bc4 and castle: the bishop looks at f7 from the first moment. Then c3 and d4 for the centre. That is all you need for months. If he does not play e5, the same pieces go to the same squares.
+
+=== your-opening-as-black
+title: your opening as Black
+minutes: 4
+source: Seirawan, Winning Chess Openings; Chernev, Logical Chess: Move by Move
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+@flip
+@play e4
+@try e5 | Answer in the centre.
+Against e4 you play e5, against d4 you play d5: claim your share. Then knights out, a bishop out, castle.
+---
+@play Nf3
+@try Nc6 | Guard the pawn on e5 with a developing move.
+A guard that also comes out.
+---
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+@play d4
+@try d5 | The same again.
+d4: d5.
+---
+@play c4
+@try e6 | A pawn guards d5 and the bishop can still get out.
+The Queen's Gambit: e6, Nf6, Be7, O-O. Solid for life.
+
+=== hope-chess
+title: hope chess
+minutes: 3
+source: Heisman, Hope Chess vs Real Chess
+
+@fen r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR b KQkq - 3 3
+@flip
+@try Nxh5 | Her square is attacked: take her.
+Hope chess: you play a move without asking what he can do to it, and hope. White just left his queen for a mate he hoped you would miss. Real chess: for every move you consider, you look at his checks, captures and threats first, and only play it if you can meet them. That is the whole difference until 1700.
+
+=== candidate-moves
+title: candidate moves
+minutes: 4
+source: de Groot, Thought and Choice in Chess; Heisman, Everyone's 2nd Chess Book
+
+@fen r2q1rk1/ppp2ppp/2npbn2/2b1p3/2B1P3/2NP1N2/PPP1QPPP/R1B2RK1 w - - 4 8
+@try Bg5 Be3 Bxe6 Nd5 h3 | A developing move, a trade, a jump to the centre: two or three moves worth comparing.
+Strong players do not see further than weak ones so much as look at better moves. First the question, what matters here? Then two or three candidates. Then, for each, his best answer. Then choose. Never play the first move you see without looking for a second.
+
+=== checks-captures-threats
+title: checks, captures, threats
+minutes: 3
+source: Heisman, Is it safe?; Steps Method, the three questions
+
+@fen 6k1/1p3ppp/2q5/8/8/2Q5/5PPP/3R2K1 w - - 0 1
+@try Rd8+ Qxc6 | Start with the check. What stops it? Then the capture.
+When you look for moves, look in this order: every check, every capture, every threat. They are the only moves that force anything. Do it for you, then for him. Here both sides have a weak last rank: yours is safe only while it is your move.
+---
+@drill middlegame 4 -150
+Checks first, then captures.
+
+=== remove-the-guard
+title: removing the guard
+minutes: 3
+source: Steps Method 3–4; Lichess theme capturingDefender
+
+@fen r4rk1/ppp2ppp/5n2/6N1/8/2BQ4/PP3PPP/R5K1 w - - 0 1
+@try Bxf6 | The knight on f6 guards h7. Take it.
+Qxh7 would be mate, but the knight guards h7. If a target is guarded by one piece, attack the guard: take it, chase it, block it.
+---
+@drill capturingDefender 5 -100
+What is guarding it?
+
+=== the-overworked-man
+title: the overworked piece
+minutes: 3
+source: Steps Method 4; Lichess theme deflection
+
+@fen 4r1k1/4qppp/8/8/8/8/1Q3PPP/4R1K1 w - - 0 1
+@try Rxe7 | His rook takes back: then see what it has left.
+One piece, two jobs. His rook guards the queen and the back rank. After Rxe7 Rxe7, Qb8+ wins the rest.
+
+=== deflection-and-attraction
+title: deflection and attraction
+minutes: 3
+source: Steps Method 4; Lichess themes deflection, attraction
+
+@fen 2rq2k1/5ppp/8/8/8/8/2Q2PPP/2R3K1 w - - 0 1
+@try Qxc8 | Her guard of the rook is the one thing holding the rank.
+Deflection: pull a guard away, even at a price. Attraction: pull a piece to the square where it gets hit, often the king. Qxc8 Qxc8 Rxc8 is mate.
+---
+@drill deflection 3 -100
+Pull it away.
+---
+@drill attraction 3 -100
+Lure it in.
+
+=== arabian-and-anastasia
+title: Arabian and Anastasia mates
+minutes: 3
+source: Lichess themes arabianMate, anastasiaMate; Polgár, Chess: 5334 Problems
+
+@fen 7k/7p/5N2/8/8/8/8/6RK w - - 0 1
+@try Rg8# | The knight guards g8 and h7's neighbours.
+The Arabian mate: the king in the corner, the knight on f6, the rook on the last rank.
+---
+@fen 5r2/4Nppk/8/8/8/8/4K3/R7 w - - 0 1
+@try Rh1# | The rook to the h-file.
+Anastasia's: the knight on e7 closes g8 and g6; his own pawn closes g7; the rook mates on the edge.
+---
+@drill arabianMate 2 -100
+---
+@drill anastasiaMate 2 -100
+
+=== boden-and-two-bishops
+title: Boden's mate and two bishops
+minutes: 3
+source: Lichess themes bodenMate, doubleBishopMate; Polgár, Chess: 5334 Problems
+
+@fen 2kr4/pp1n4/2n5/8/4QB2/3B4/8/6K1 w - - 0 1
+@try Qxc6+ | A queen for a knight: only the b-pawn can take her.
+Two bishops on crossing lines leave a king on c8 nothing. First the queen pulls the pawn away.
+---
+@play bxc6
+@try Ba6# | The second bishop.
+The crossing lines.
+---
+@drill bodenMate 2 -100
+
+=== dovetail-and-hook
+title: the dovetail and the hook
+minutes: 3
+source: Lichess themes dovetailMate, hookMate
+
+@fen 6k1/5ppp/8/8/8/8/8/6K1 w - - 0 1
+The dovetail: the queen touches the king diagonally, guarded, and his own pieces block the two squares behind him. The hook: rook, guarded by a knight, guarded by a pawn: three pieces in a chain. You learn them by doing them.
+---
+@drill dovetailMate 3 -100
+The queen beside him.
+---
+@drill hookMate 2 -100
+The chain.
+
+=== open-lines-to-the-king
+title: open lines to the king
+minutes: 3
+source: Seirawan, Winning Chess Strategies; Lichess theme kingsideAttack
+
+@fen r1bq1rk1/pp3ppp/2n2n2/2bp4/8/2NB1N2/PPP2PPP/R1BQ1RK1 w - - 0 9
+Count: how many of your pieces are near his king, how many of his guard it? Attack when you have more. Rooks need open files, bishops open diagonals: a pawn trade that opens a line to him is worth more than a pawn.
+---
+@drill kingsideAttack 5 -100
+Who is near the king?
+
+=== the-greek-gift
+title: the Greek gift
+minutes: 4
+source: Seirawan, Winning Chess Tactics; Lichess theme sacrifice
+
+@fen r1bq1rk1/pppn1ppp/4p3/3pP3/1b1P4/2NB1N2/PPP2PPP/R1BQK2R w KQ - 0 8
+@try Bxh7+ | The bishop takes on h7 with check.
+The bishop is given for one pawn, but it pulls the king out. It works when a knight reaches g5, the queen reaches h5, and no black knight can come to f6.
+---
+@play Kxh7
+@try Ng5+ | The knight with check.
+---
+@play Kg8
+@try Qh5 | She threatens mate on h7.
+In this week's light games you will play it out.
+
+=== the-bare-king
+title: the bare king
+minutes: 3
+source: Lichess theme exposedKing; Seirawan, Winning Chess Strategies
+
+@fen 8/5k2/8/8/8/8/5K2/8 w - - 0 1
+A king with no pawns round him cannot rest: every check drives him somewhere worse. But do not check for the sake of it. Each check should bring another piece in with tempo, or take a square away.
+---
+@drill exposedKing 5 -100
+Checks with a point.
+
+=== morphys-opera-game
+title: Morphy's opera game
+minutes: 6
+source: Morphy against the Duke of Brunswick and Count Isouard, Paris 1858 (the game itself); Chernev, Logical Chess
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+@play e4 e5 Nf3 d6 d4 Bg4 dxe5 Bxf3 Qxf3 dxe5 Bc4 Nf6
+Paris, 1858, in a box at the opera. Morphy is White. You find his moves.
+@try Qb3 | She hits two things at once: f7 and b7.
+He has the queen and bishop out, and sees two targets.
+---
+@play Qe7 Nc3 c6 Bg5 b5
+@try Nxb5 | Every Black piece is asleep. Give something to keep the lines open.
+Everything of his is out. Everything of theirs is at home.
+---
+@play cxb5 Bxb5+ Nbd7
+@try O-O-O | The rook arrives on the pinned knight with one move.
+The last piece, and the king safe, in one move.
+---
+@play Rd8 Rxd7 Rxd7 Rd1 Qe6 Bxd7+ Nxd7
+@try Qb8+ | The queen, on the last rank. Only the knight can take her.
+---
+@play Nxb8
+@try Rd8# | The bishop on g5 guards d8.
+The rook, on the file he opened, guarded by the bishop he brought first. Every piece in the game.
+
+=== a-king-hunt
+title: a king hunt
+minutes: 5
+source: Edward Lasker against Thomas, London 1912 (the game itself); Chernev, Logical Chess
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+@play d4 e6 Nf3 f5 Nc3 Nf6 Bg5 Be7 Bxf6 Bxf6 e4 fxe4 Nxe4 b6 Ne5 O-O Bd3 Bb7 Qh5 Qe7
+London, 1912. White has more pieces near the king than Black has guarding him.
+@try Qxh7+ | She goes to h7. Yes.
+---
+@play Kxh7 Nxf6+ Kh6 Neg4+ Kg5 h4+ Kf4 g3+ Kf3 Be2+ Kg2 Rh2+ Kg1
+Watch him walk across the board. Every move is a check, and he has one answer each time.
+---
+@try Kd2# O-O-O# | He has one square left: take it, with a discovered check along the first rank.
+The last move: your own king, or your castling.
+
+=== the-pin-that-won
+title: the pin that was not
+minutes: 4
+source: Légal against Saint-Brie, Paris 1750 (the game itself); Seirawan, Winning Chess Tactics
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+@play e4 e5 Nf3 d6 Bc4 Bg4 Nc3 g6
+Black's bishop pins the knight to the queen. But a queen is only worth nine, and a pin to her is not the law.
+@try Nxe5 | Break the pin. Let her go.
+---
+@play Bxd1
+@try Bxf7+ | The check first.
+---
+@play Ke7
+@try Nd5# | The knight, and it is over: he won the queen and lost the game.
+Légal's mate. A pin to the queen can be broken if what you gain is worth more. It works against you too.
+
+=== the-open-file
+title: the open file
+minutes: 3
+source: Steps Method 5 (open files); Seirawan, Winning Chess Strategies
+
+@fen 1r4k1/pp3ppp/2p5/8/8/2P5/PP3PPP/3R2K1 w - - 0 1
+@try Rd7 | Up the open file, onto his seventh.
+A file with no pawns is a road for a rook. Get there first, then use it: the seventh rank is the road's end.
+
+=== the-seventh-rank
+title: the seventh rank
+minutes: 3
+source: Steps Method 5 (the seventh rank); Silman, Complete Endgame Course
+
+@fen 6k1/pp3ppp/8/8/8/8/PP3PPP/3R2K1 w - - 0 1
+@try Rd7 | The seventh attacks his pawns from the side and shuts in his king.
+A rook on the seventh attacks pawns from where they cannot guard each other, and holds his king on the last rank. Two rooks there usually win by themselves.
+
+=== doubling
+title: doubling the rooks
+minutes: 2
+source: Seirawan, Winning Chess Strategies; Lichess theme backRankMate
+
+@fen r5k1/pp3ppp/8/8/8/8/PP1R1PPP/3R2K1 w - - 0 1
+@try Rd8+ | The first goes in, the second follows.
+Two rooks on one file guard each other and hit twice: whatever guards the entry square is outnumbered.
+
+=== outposts
+title: outposts
+minutes: 3
+source: Steps Method 5 (strong squares); Seirawan, Winning Chess Strategies
+
+@fen r4rk1/pp3ppp/2p5/3pP3/3n4/8/PP3PPP/R1BR2K1 b - - 0 1
+@flip
+@try Ne2+ | Look at what he forks from there, now that nothing can chase him on d4 anyway.
+A square no enemy pawn can ever attack is an outpost. A knight on it, guarded by a pawn, is worth a rook. First look for what he can do from it now.
+
+=== good-and-bad-bishops
+title: good and bad bishops
+minutes: 3
+source: Seirawan, Winning Chess Strategies; Silman, Complete Endgame Course
+
+@fen 2b5/4k3/p3p1p1/1p1pP3/1P1P4/P2BK1P1/8/8 w - - 0 1
+His pawns stand on light squares, and so does his bishop: it hits his own pawns and guards nothing else: a bad bishop. Your pawns stand on dark squares, your bishop on light: it attacks what cannot move. Put your pawns on the colour your bishop does not stand on.
+
+=== the-two-bishops
+title: the two bishops
+minutes: 2
+source: Silman, Complete Endgame Course, part five; Seirawan, Winning Chess Strategies
+
+@fen 4k3/pp3ppp/8/8/8/2B2B2/PP3PPP/4K3 w - - 0 1
+Together they cover both colours. In an open position, with pawns on both wings, they are worth more than a bishop and a knight. Keep them; open the game; trade off the rest.
+
+=== the-passed-pawn
+title: the passed pawn
+minutes: 3
+source: Steps Method 1 plus (the passed pawn); Silman, Complete Endgame Course
+
+@fen 8/5k2/8/3P4/8/5K2/8/8 w - - 0 1
+@try Ke4 Kf4 | The king leads; the pawn follows.
+No enemy pawn in front of it or beside it: it is passed. It ties something down all game. In the ending, it queens: walk it with your king.
+
+=== weak-pawns
+title: weak pawns
+minutes: 3
+source: Steps Method 4–5 (weak pawns); Seirawan, Winning Chess Strategies
+
+@fen r4rk1/p4ppp/2p5/8/8/2P1P3/P4PPP/R4RK1 w - - 0 1
+A pawn no other pawn can guard, an isolated one, needs a piece to guard it for life; doubled pawns cannot guard each other; a pawn left behind its neighbours is backward, and the square in front of it is a hole. His c-pawn and a-pawn are weak, and so are yours. Aim at them, and do not make more of your own.
+
+=== chains
+title: pawn chains
+minutes: 3
+source: Seirawan, Winning Chess Strategies; Steps Method 5
+
+@fen rnbqkbnr/pp3ppp/4p3/2ppP3/3P4/8/PPP2PPP/RNBQKBNR w KQkq - 0 4
+@try Nf3 c3 | Guard the base of your chain.
+A chain of pawns on a diagonal guards itself, all but its base. Your base is d4: guard it. His is e6. The side you hold more of is the side you attack on: yours, the king's wing.
+
+=== queen-against-pawn
+title: queen against pawn
+minutes: 4
+source: Silman, Complete Endgame Course, part four
+
+@fen K7/8/8/8/8/8/3pk3/7Q w - - 0 1
+@try Qe4+ Qh2+ Qg2+ | Check him, from close by.
+A pawn one step from queening, a king beside it: check until the king has to stand in front of its own pawn. That wins a move: your king steps closer. Repeat. Only rook and bishop pawns can sometimes draw.
+
+=== the-lucena-position
+title: the Lucena position
+minutes: 4
+source: Silman, Complete Endgame Course, part four
+
+@fen 1K1k4/1P6/8/8/8/8/r7/2R5 w - - 0 1
+@try Rd1+ | Drive his king away from the pawn.
+The rook ending you must know. Your king in front of your pawn, their rook behind it. First drive his king a file further.
+---
+@play Ke7
+@try Rd4 | A rook on the fourth rank: it will build a bridge.
+Now the rook goes to the fourth rank. Next lesson: why.
+
+=== the-bridge
+title: the bridge
+minutes: 4
+source: Silman, Complete Endgame Course, part four
+
+@fen 1K6/1P2k3/8/8/3R4/8/8/r7 w - - 0 1
+@try Kc7 | Step out in front of the pawn.
+The king steps out. He will be checked. He walks towards the rook, and the rook shields him.
+---
+@play Rc1+
+@try Kb6 | Down the board, towards your rook.
+---
+@play Rb1+
+@try Kc6 | And across.
+---
+@play Rc1+
+@try Kb5 | One more step.
+---
+@play Rb1+
+@try Rb4 | The rook blocks the check. The pawn will queen.
+The bridge. This wins every time. In the games this week you play it against the engine.
+
+=== the-philidor-position
+title: the Philidor position
+minutes: 4
+source: Silman, Complete Endgame Course, part four
+
+@fen 4k3/7R/r7/3KP3/8/8/8/8 b - - 0 1
+@flip
+@try Rb6 | Stay on the sixth rank, out of his king's reach: he cannot come forward while you hold it.
+The rook ending you must know as defender. A rook on your third rank keeps his king out.
+---
+@play e6
+@try Rb1 Rb2 Rb3 | Now behind him: check from far away.
+The pawn has moved: it no longer shelters his king. Go behind: check from the back, for ever. A draw.
+
+=== rooks-behind-pawns
+title: rooks behind pawns
+minutes: 3
+source: Silman, Complete Endgame Course; Seirawan, Winning Chess Endings
+
+@fen r7/8/8/P3k3/8/5P2/5K2/R7 w - - 0 1
+@try a6 | The rook behind it pushes as well.
+Rooks go behind passed pawns, your own and his: there the rook's reach grows as the pawn moves. His rook in front of the pawn is stuck there.
+
+=== the-active-rook
+title: the active rook
+minutes: 3
+source: Silman, Complete Endgame Course; Seirawan, Winning Chess Endings
+
+@fen 8/5pk1/6p1/7p/P6P/6P1/r4PK1/1R6 w - - 0 1
+@try Rb5 Rb4 Rb7 | Keep the pawn guarded from the side, or attack something.
+In rook endings, a rook that attacks is worth a pawn. Give the pawn if you must; never leave the rook tied to guarding it.
+
+=== a-budget-for-the-clock
+title: a budget for the clock
+minutes: 2
+source: Heisman, on time management and slow games
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+A game has about forty of your moves. Fifteen minutes and ten seconds a move gives about thirty seconds each: spend less in the opening you know, most when the position changes, when a capture is possible, when you have a plan to choose. A good player uses nearly all his time. A slow loss teaches more than a quick win.
+
+=== your-own-errors
+title: your own errors
+minutes: 2
+source: Heisman, on review; Howard 2012 (games and coaching, not hours)
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+You do not make every kind of mistake: you make your own three or four, again and again. The reviews have been writing them down; the report shows them. What you wrote after each game is the book that teaches you most. Read it once a week.
+
+=== the-last-check
+title: the last check
+minutes: 2
+source: Heisman, Everyone's 2nd Chess Book; Steps Method's three questions
+
+@fen r1bq1rk1/ppp2ppp/2np1n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQ1RK1 w - - 0 7
+You have thought, you have chosen. Before you play it: is there anything simple he can do to this? You will catch one blunder in five this way. That alone is hundreds of points.
+
+=== see-it-in-your-head
+title: see it in your head
+minutes: 3
+source: Steps Method, Thinking ahead; Yusupov, Build Up Your Chess (solve without moving the pieces)
+
+@fen r1bq1rk1/pp3ppp/2n1pn2/3p4/1b1P4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 9
+Calculation is the board in your head. Move the pieces there, one at a time, and stop to look at the new position as if it stood in front of you: what is attacked now, what is loose? Start with two moves. It grows.
+---
+@drill mateIn3 5 -100
+No touching till you have seen the end.
+
+=== forcing-lines
+title: forcing lines
+minutes: 3
+source: Yusupov, Build Up Your Chess; Lichess theme sacrifice
+
+@fen r2q1rk1/ppp2ppp/2n1b3/3Np3/2B1n3/5N2/PPP2PPP/R1BQ1RK1 w - - 0 10
+Checks, then captures, then threats, because his answers are few. A line of forcing moves can be seen to the end; a quiet move leaves him the whole board. Look at every forcing move, even the mad one: a sacrifice is only a forcing move you are afraid of.
+---
+@drill sacrifice 5 -100
+Follow them to the end.
+
+=== count-to-quiet
+title: count to quiet
+minutes: 3
+source: Yusupov, Build Up Your Chess; Heisman, counting
+
+@fen r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2NP1N2/PPP2PPP/R1BQK2R w KQkq - 0 5
+In a line of captures do not stop until nothing more can be taken, then count what is left. Most mistakes are one move short: you take, he takes, you stop looking, and his next capture was the point.
+---
+@drill intermezzo 4 -100
+See past the obvious answer.
+
+=== their-threat-first
+title: their threat first
+minutes: 3
+source: Heisman, Is it safe?; Lichess theme defensiveMove
+
+@fen r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5Q2/PPPP1PPP/RNB1K1NR b KQkq - 3 3
+@flip
+@try Nf6 Qf6 Qe7 | He threatens Qxf7, mate.
+Before you do anything: if he could play twice in a row, what would he do? That is his threat. Most of defence is just asking.
+---
+@drill defensiveMove 5 -100
+Find the only move.
+
+=== the-counterattack
+title: the counterattack
+minutes: 3
+source: Seirawan, Winning Chess Tactics; Steps Method 3
+
+@fen r1bqkb1r/pppp1ppp/2n2n2/4p1N1/2B1P3/8/PPPP1PPP/RNBQK2R b KQkq - 5 4
+@flip
+@try d5 | Block the bishop's line, and hit it.
+He threatens Nxf7. You need not only guard: a move that defends and attacks at once can turn the game.
+
+=== the-move-in-between
+title: the move in between
+minutes: 3
+source: Lichess theme intermezzo; Steps Method 3
+
+@fen 6k1/pp3ppp/2q5/8/1r6/2N1Q3/PP3PPP/6K1 w - - 0 1
+He expects you to answer the threat at once. First ask if there is a check or a bigger threat that he must answer. The recapture will still be there afterwards.
+---
+@drill intermezzo 5 -100
+Not the obvious move.
+
+=== clearing-the-way
+title: clearing the way
+minutes: 2
+source: Steps Method 4 (clearance); Lichess theme clearance
+
+@fen 6k1/5ppp/8/8/8/8/5PPP/6K1 w - - 0 1
+One of your own pieces stands on the very square or line you need. Move it, with a threat, and the door opens.
+---
+@drill clearance 5 -100
+What is in your way?
+
+=== cutting-the-line
+title: cutting the line
+minutes: 2
+source: Lichess theme interference
+
+@fen 6k1/5ppp/8/8/8/8/5PPP/6K1 w - - 0 1
+Two of his pieces guard each other along a line. Put something on that line, even something he can take: while he takes it, the guard is broken.
+---
+@drill interference 4 -100
+Cut it.
+
+=== through-a-man
+title: the x-ray
+minutes: 2
+source: Lichess theme xRayAttack; Seirawan, Winning Chess Tactics
+
+@fen 6k1/5ppp/8/8/8/8/5PPP/6K1 w - - 0 1
+A rook or bishop reaches through what stands in front of it, the moment that piece moves or is traded. When you count a square, count the pieces behind the pieces.
+---
+@drill xRayAttack 4 -100
+Look through.
+
+=== the-pawn-storm
+title: the pawn storm
+minutes: 3
+source: Seirawan, Winning Chess Strategies; Lichess theme kingsideAttack
+
+@fen r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/R3KB1R w KQ - 2 9
+@try O-O-O | Take your king out of the way first: then your pawns are free to run.
+With your king gone from a wing, its pawns can run at him. Every pawn trade there opens a file for your rooks. First your own king.
+
+=== opposite-castling
+title: opposite castling
+minutes: 3
+source: Seirawan, Winning Chess Strategies
+
+@fen r1bq1rk1/pp2ppbp/2np1np1/8/3NP3/2N1BP2/PPPQ2PP/2KR1B1R b - - 3 9
+Kings on opposite wings: a race. Each move is either your attack or nothing. Defend only when you must, and even then with a tempo. Whoever opens a file first usually wins.
+
+=== the-h-file
+title: the h-file
+minutes: 3
+source: Lichess theme kingsideAttack; Seirawan, Winning Chess Strategies
+
+@fen r1bq1rk1/pp2ppb1/3p1np1/7p/3NP2P/2N1BP2/PPPQ2P1/2KR1B1R w - - 0 12
+h4, h5, a trade on g6: the file opens, and rook and queen come down it. The h-pawn is the attacker's cheapest key to a castled king.
+---
+@drill kingsideAttack 4 0
+The file is the road.
+
+=== holes
+title: holes
+minutes: 3
+source: Steps Method 5 (strong squares); Seirawan, Winning Chess Strategies
+
+@fen r1bqkb1r/pp3ppp/2n1pn2/2pp4/3P4/2N1PN2/PPP1BPPP/R1BQK2R w KQkq - 0 6
+A pawn can never go back. The square it once guarded it will never guard again: if no pawn can reach it, it is a hole. A piece put there can stay for the whole game. Before you push a pawn: what does it give up for ever?
+
+=== the-colour-of-the-squares
+title: the colour of the squares
+minutes: 3
+source: Silman, Complete Endgame Course; Seirawan, Winning Chess Strategies
+
+@fen r2qkb1r/pp3ppp/2n1pn2/3p4/3P4/2N1PN2/PP3PPP/R1BQKB1R w KQkq - 0 8
+Trade off a bishop and all the squares of its colour may be weak for a whole game, above all round the king. If your pawns stand on dark squares and your dark bishop has gone, the light ones are yours to keep; the dark ones, his.
+
+=== making-a-weakness
+title: making a weakness
+minutes: 3
+source: Seirawan, Winning Chess Strategies; Silman, Complete Endgame Course
+
+@fen r4rk1/pp3ppp/2n1b3/2pp4/8/2N1PN2/PP3PPP/R1B2RK1 w - - 0 12
+One weakness can be guarded. Attack one, and when his pieces are tied to it, attack a second somewhere else: the principle of two weaknesses. Most long games are won that way.
+
+=== good-pieces-and-bad-pieces
+title: good pieces and bad pieces
+minutes: 3
+source: Silman, Complete Endgame Course; Seirawan, Winning Chess Strategies
+
+@fen 2r3k1/pp3ppp/2n1b3/3p4/3P4/2N1BN2/PP3PPP/2R3K1 w - - 0 15
+A piece is worth what it does here, not what the table says. Trade your worst piece for his best. Keep a bishop if the game is open, a knight if it is shut. A rook with no file is worth a knight.
+
+=== trading-when-ahead
+title: trading when ahead
+minutes: 3
+source: Silman, Complete Endgame Course; Seirawan, Winning Chess Endings
+
+@fen 3r2k1/5ppp/8/8/8/4PP2/4K1PP/2R5 w - - 0 1
+@try Rd1 | Offer the rooks, your king guarding: a pawn ahead with nothing else on the board is a won game.
+When you are ahead, trade pieces and keep pawns: the pawn you are up becomes a queen once nothing stops it. When behind, the opposite: trade pawns, keep pieces.
+
+=== the-trade-you-regret
+title: the trade you regret
+minutes: 3
+source: Silman, Complete Endgame Course; Lichess theme pawnEndgame
+
+@fen 8/5pk1/6p1/8/P5P1/5K2/8/8 w - - 0 1
+Before you trade down to a pawn ending, count it to the end: a pawn ending cannot be undone. The outside passed pawn here wins by itself: it pulls his king away, yours eats the rest. If you cannot count it, do not go in.
+
+=== pawn-breaks
+title: pawn breaks
+minutes: 3
+source: Seirawan, Winning Chess Strategies; Steps Method 5
+
+@fen r1bq1rk1/pp1nbppp/2p1pn2/3p4/2PP4/2N1PN2/PP1B1PPP/R2QKB1R w KQ - 2 8
+In a shut position, one pawn move opens it. Before you plan anything: which pawn move opens the game for your pieces, and which for his? Prepare yours, stop his. The plans of a whole opening hang on that one move.
+
+=== space
+title: space
+minutes: 3
+source: Seirawan, Play Winning Chess (space); Seirawan, Winning Chess Strategies
+
+@fen r1bqkbnr/pp1npppp/2p5/3pP3/3P4/5N2/PPP2PPP/RNBQKB1R w KQkq - 2 5
+The pawn line decides who has room. With more room, avoid trades: he has nowhere to put his pieces. With less, trade: each trade lets the rest breathe.
+
+=== the-closed-centre
+title: the closed centre
+minutes: 3
+source: Seirawan, Winning Chess Strategies
+
+@fen r1bqk2r/ppp1bppp/2np1n2/4p3/2PPP3/2N2N2/PP3PPP/R1BQKB1R w KQkq - 0 6
+When the centre locks, the game moves to the wings. Attack where your pawns point. Knights grow stronger than bishops. And your king can wait in the middle a little longer: nothing is coming through.
+
+=== good-bishop-bad-bishop-endings
+title: good bishop against bad
+minutes: 4
+source: Silman, Complete Endgame Course, parts four and five
+
+@fen 2b5/4k3/p3p1p1/1p1pP3/1P1P4/P2BK1P1/8/8 w - - 0 1
+@try Bxg6 | Nothing guards g6: his bishop cannot get there in time.
+His pawns stand on the colour of his own bishop: yours attacks them, and his is tied to guarding them. He defends, you choose where. Here he has already run out of guards.
+
+=== knight-against-bishop
+title: knight against bishop
+minutes: 3
+source: Silman, Complete Endgame Course, part four; Seirawan, Winning Chess Endings
+
+@fen 8/4kp2/4p1p1/3nP3/5P2/2B3P1/5K2/8 w - - 0 1
+Pawns on both wings favour the bishop, its long range working both ways. Pawns on one wing, or a shut centre, favour the knight, who reaches every colour. Your pawns on the bishop's opposite colour are safe from it.
+
+=== the-wrong-bishop
+title: the wrong bishop
+minutes: 2
+source: Silman, Complete Endgame Course, part four
+
+@fen 7k/8/7K/7P/4B3/8/8/8 w - - 0 1
+A rook pawn and a bishop that does not cover its corner cannot win: his king sits in the corner, and no piece can drive him out. Here you are a piece and a pawn up, and it is a draw. Know that before you trade into it.
+
+=== cutting-off-the-king
+title: cutting off the king
+minutes: 4
+source: Silman, Complete Endgame Course, part five (rook endings)
+
+@fen 8/8/8/1k6/8/8/4PK2/7R w - - 0 1
+@try Rc1 Rd1 | The rook on a file between his king and your pawn.
+Your rook on a file shuts his king out, and the pawn walks up with your king. Every file you hold is a whole game's work for him.
+
+=== rook-and-two-pawns
+title: rook and two pawns
+minutes: 3
+source: Silman, Complete Endgame Course, part five
+
+@fen 8/5pk1/6p1/8/8/5PP1/5K2/4R3 w - - 0 1
+Two connected pawns win nearly always; two apart often draw. Keep them side by side, rook behind or beside, your king in front. No pawn hurries.
+---
+@drill rookEndgame 5 0
+The rook stays active.
+
+=== the-italian-plan
+title: the plan of the Italian
+minutes: 4
+source: Seirawan, Winning Chess Openings; Chernev, Logical Chess: Move by Move
+
+@fen r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2P2N2/PP1P1PPP/RNBQK2R w KQkq - 3 5
+@try d4 d3 O-O | c3 was played for this: d4.
+c3 then d4: two pawns in the centre, and his bishop and knight must give way. If d4 cannot work yet, d3, castle, Nbd2, and h3 for the slow game: the same idea, one step later.
+
+=== against-the-sicilian
+title: against the Sicilian
+minutes: 4
+source: Seirawan, Winning Chess Openings
+
+@fen rnbqkbnr/pp1ppppp/8/2p5/4P3/2P5/PP1P1PPP/RNBQKBNR b KQkq - 0 2
+@play d5 exd5 Qxd5 d4 Nf6
+@try Nf3 Be3 Na3 | Develop: the queen on d5 will be chased.
+The Alapin: c3 and d4 for the centre, with no theory to learn. You avoid a thousand sharp lines and get a free game. Your pieces go to their usual squares.
+
+=== against-caro-and-french
+title: the Caro-Kann and the French
+minutes: 4
+source: Seirawan, Winning Chess Openings
+
+@fen rnbqkbnr/pp2pppp/2p5/3pP3/3P4/8/PPP2PPP/RNBQKBNR b KQkq - 0 3
+@play Bf5
+@try Nf3 Be3 h4 Bd3 | The Advance: space, knight out, c3 to guard the chain.
+In both he plays d5 against your e4. You push e5, take the space on the king's wing, and guard d4. In the French his light bishop is shut in; in the Caro it gets out first, so look at it.
+
+=== the-qgd-plan
+title: the Queen's Gambit Declined
+minutes: 4
+source: Seirawan, Winning Chess Openings; Chernev, Logical Chess: Move by Move
+
+@fen rnbqkb1r/ppp2ppp/4pn2/3p4/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4
+@flip
+@play Bg5
+@try Be7 Nbd7 | Guard against the pin, get ready to castle.
+Be7, O-O, Nbd7, c6. Then the freeing moves: dxc4, then c5 or e5. You are solid, and your light bishop waits for its moment. That freeing break is your whole plan.
+
+=== what-is-different
+title: what is different?
+minutes: 4
+source: Silman, Complete Endgame Course (imbalances, as his method); Seirawan, Winning Chess Strategies
+
+@fen r3kb1r/pp1n1ppp/2p1pn2/q7/2BP1B2/2N2N2/PP3PPP/R2Q1RK1 w kq - 0 11
+In a quiet position, compare: minor pieces (bishop or knight?), pawn structure, space, material, development, king safety, files. A plan is simply the thing that makes one of these differences count.
+
+=== making-a-plan
+title: making a plan
+minutes: 4
+source: Seirawan, Winning Chess Strategies; Yusupov, Build Up Your Chess
+
+@fen r2q1rk1/1b2bppp/p1n1pn2/1p6/3P4/P1N1BN2/1PQ1BPPP/R4RK1 w - - 0 14
+What do I want the position to look like in five moves? Which piece gets where, which pawn moves, what would stop it? A poor plan beats none, because your pieces start to work together. When the position changes, change the plan.
+
+=== the-worst-piece
+title: the worst piece
+minutes: 3
+source: Silman, Complete Endgame Course; Seirawan, Winning Chess Strategies
+
+@fen r2q1rk1/pp1bbppp/2n1pn2/3p4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 4 10
+@try Bd2 Bb1 e4 Qe2 a3 h3 | c1 has done nothing yet. It, or the quiet move that wakes it.
+No plan in sight? Find your worst piece and improve it. Your bishop on c1 has not moved. Most of chess is that.
+
+=== simplify
+title: simplify
+minutes: 3
+source: Silman, Complete Endgame Course; Heisman, Everyone's 2nd Chess Book (what to do when way ahead)
+
+@fen 2r3k1/5ppp/8/8/3N4/4P3/5PPP/3R2K1 w - - 0 1
+Ahead by a piece: the only way to lose is a trick. Take away the tricks. Trade whatever he offers; offer whatever he guards; then bring the king up. Do not hunt pawns while your own back rank is bare.
+
+=== no-counterplay
+title: no counterplay
+minutes: 3
+source: Heisman, Everyone's 2nd Chess Book (when way ahead); Yusupov, Build Up Your Chess
+
+@fen 2r3k1/5ppp/8/8/3N4/4P3/5PPP/2R3K1 b - - 0 1
+When you win, your opponent has one hope: a threat you overlook. Each move, ask only: what can he still do? Take that from him. Then ask again. The win does not run away.
+
+=== one-good-move-at-a-time
+title: one good move at a time
+minutes: 2
+source: Heisman, Everyone's 2nd Chess Book; Silman, Complete Endgame Course
+
+@fen 8/5pkp/6p1/8/8/8/Q4PPP/6K1 w - - 0 1
+A won game loses its grip when you look for the fastest way. Look for the safe way. A safe way to win in twenty moves beats a brilliant one in ten that you are not sure of.
+
+=== a-swindle
+title: a swindle
+minutes: 3
+source: Heisman, Everyone's 2nd Chess Book; Lichess theme equality
+
+@fen r5k1/5ppp/8/3p4/3n4/5P2/5KPP/1R6 w - - 0 1
+You are losing: now the only question is what he can get wrong. Set one trap after another: his back rank, a pinned piece, a stalemate, a fork. Never resign while there is a trick left to try; he has to win it first.
+---
+@drill equality 4 -100
+There is a way back.
+
+=== the-fortress
+title: the fortress
+minutes: 3
+source: Silman, Complete Endgame Course, part six (bishop fortresses)
+
+@fen 7k/8/7K/7P/4B3/8/8/8 b - - 0 1
+A fortress is a position the stronger side cannot break, however much he has: a king in the wrong corner, a rook on a line that cannot be driven off. When you are behind, look for one: trade until only that is left.
+
+=== perpetual-check
+title: perpetual check
+minutes: 3
+source: FIDE Laws of Chess (threefold repetition); Lichess theme equality
+
+@fen 6k1/5pp1/7p/8/8/6P1/q4PKP/4Q3 b - - 0 1
+If you can give check for ever and he cannot escape, the game is drawn. When you are lost, look at his king first: an open king and your queen may be all you need.
+
+=== traps-in-the-italian
+title: traps in the Italian
+minutes: 3
+source: Seirawan, Winning Chess Openings
+
+@fen r1bqkbnr/pppp1ppp/8/4p3/2BnP3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4
+@try Nxd4 c3 O-O | Nxe5 Qg5! And your knight and g2 fall together. Take on d4, or push him off.
+This knight jump is bait: the pawn on e5 looks free. Many have lost to it online. The plain answer wins a pawn.
+
+=== traps-after-e5
+title: traps after e5
+minutes: 3
+source: Seirawan, Winning Chess Openings
+
+@fen r1bqkb1r/ppp2ppp/2n2n2/3Pp1N1/2B5/8/PPPP1PPP/RNBQK2R b KQkq - 0 5
+@flip
+@try Na5 | Nxd5 Nxf7! Kxf7 Qf3+ is the famous fried liver. Move the knight away with tempo on the bishop.
+The Two Knights: he attacks f7 at once. This is your only safe move: hit the bishop and let the pawn go.
+
+=== traps-after-d5
+title: traps after d5
+minutes: 3
+source: Seirawan, Winning Chess Openings
+
+@fen r1bqkb1r/pppn1ppp/5n2/3N2B1/3P4/8/PP2PPPP/R2QKBNR b KQkq - 0 6
+@flip
+@try Nxd5 | Your knight takes. He takes the queen; then Bb4+ wins it back and the piece as well.
+He has just taken on d5, thinking the knight is pinned. A pin to the queen is not a law. Take back with the pinned knight.
+
+=== what-do-they-want
+title: what do they want?
+minutes: 3
+source: Heisman, Is it safe?; Yusupov, Build Up Your Chess
+
+@fen r1bq1rk1/pp2bppp/2n1pn2/3p4/3P4/2N1PN2/PP2BPPP/R1BQ1RK1 w - - 0 9
+Before your own plan, say his: if he could move twice, what would he do? What is he aiming at, which pawn does he want to push? Half of good chess is that one question at every move.
+---
+@drill quietMove 4 0
+A quiet answer.
+
+=== prophylaxis
+title: prophylaxis
+minutes: 3
+source: Yusupov, Build Up Your Chess; Seirawan, Winning Chess Strategies
+
+@fen r1bq1rk1/pp2bppp/2n1pn2/3p4/3P4/P1N1PN2/1P2BPPP/R1BQ1RK1 b - - 0 9
+A move that stops his best idea before he has it, and costs you nothing. a3 to stop Nb4, h3 to stop Bg4 and to give your king air. It looks like nothing; it is how strong players stay out of trouble.
+
+=== the-piece-doing-nothing
+title: the piece doing nothing
+minutes: 2
+source: Silman, Complete Endgame Course; Seirawan, Winning Chess Strategies
+
+@fen r2q1rk1/pb2bppp/1pn1pn2/2pp4/3P1B2/2PBPN2/PP1N1PPP/R2Q1RK1 w - - 0 10
+Look over your pieces one at a time. Which one does nothing where it stands? Bringing it into the game is often the best move on the board.
+
+=== tempo
+title: tempo
+minutes: 3
+source: Seirawan, Play Winning Chess (time); Yusupov, Build Up Your Chess
+
+@fen r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3
+A move that makes a threat wins a tempo: he has to answer, you then get to move again. The initiative is a string of those. Keep it while it lasts; once he has one free move, it has gone.
+
+=== breaking-in-the-centre
+title: breaking in the centre
+minutes: 3
+source: Seirawan, Winning Chess Strategies
+
+@fen r1bq1rk1/ppp1bppp/2n2n2/3pp3/4P3/2NP1N2/PPP1BPPP/R1BQ1RK1 w - - 0 7
+An attack on the wing is answered by a break in the centre: open the middle while his pieces are off at the edge. When his king is still in the centre, open it at any cost.
+
+=== giving-to-attack
+title: giving to attack
+minutes: 3
+source: Lichess theme sacrifice; Yusupov, Build Up Your Chess
+
+@fen r1bq1rk1/pp3ppp/2nbpn2/3p4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 9
+A pawn for two open lines, a piece for the king dragged out. Count what you get: tempo, open files, his pieces shut out. If you can name it, it is a sacrifice; if you cannot, it is a hope.
+---
+@drill sacrifice 4 0
+What do you get for it?
+
+=== playing-with-the-isolani
+title: with the isolated pawn
+minutes: 4
+source: Seirawan, Winning Chess Strategies
+
+@fen r1bq1rk1/pp2bppp/2n1pn2/8/3P4/2N2N2/PP2BPPP/R1BQ1RK1 w - - 0 9
+@try Bf4 Bg5 Be3 a3 Re1 | A piece move: keep your pieces, keep the game alive.
+Your d-pawn stands alone. In the ending it is weak; in the middlegame it gives you e5, c5 and open files, and d5 is the break. Keep the pieces on and attack.
+
+=== playing-against-the-isolani
+title: playing against it
+minutes: 3
+source: Seirawan, Winning Chess Strategies
+
+@fen r1bq1rk1/pp2bppp/2n1pn2/8/3P4/2N2N2/PP2BPPP/R1BQ1RK1 b - - 0 9
+@flip
+@try Nb4 Nd5 Bd7 b6 | d5 is your square: put a piece there, or get ready to.
+Blockade it on d5, the square in front; trade pieces, for each trade makes the pawn weaker; then surround it. The ending belongs to you.
+
+=== hanging-pawns
+title: hanging pawns
+minutes: 3
+source: Seirawan, Winning Chess Strategies
+
+@fen r2q1rk1/pb2bppp/1pn1pn2/8/2PP4/2NB1N2/P4PPP/R1BQ1RK1 w - - 0 11
+Two pawns side by side, with no pawns on the files beside them. Together they control the centre and can break at the right moment; once one moves, the other is weak. Attack them; or, if they are yours, keep them moving.
+
+=== triangulation
+title: losing a move on purpose
+minutes: 4
+source: Silman, Complete Endgame Course, part five (triangulation)
+
+@fen 8/8/8/8/8/8/8/K6k w - - 0 1
+In a pawn ending it often matters who has to move. Your king can walk a triangle in three moves where his can only step back and forth in two: same position, his move. It looks like wasting time, and it wins games.
+---
+@drill zugzwang 4 0
+Whoever must move, loses.
+
+=== the-outside-passed-pawn
+title: the outside passed pawn
+minutes: 3
+source: Silman, Complete Endgame Course; Seirawan, Winning Chess Endings
+
+@fen 8/5pk1/6p1/8/P5P1/5K2/8/8 w - - 0 1
+@try a5 Ke4 Kf4 | Run the far pawn or bring your king up.
+A passed pawn far from the kings: his king must go after it, and yours eats everything on the other side.
+
+=== the-active-king
+title: the active king
+minutes: 3
+source: Silman, Complete Endgame Course, part two (king activity)
+
+@fen 8/5kpp/8/8/8/8/5PPP/6K1 w - - 0 1
+@try Kf1 f4 | Bring the king to the middle, first of all.
+When the queens are off, the king is a strong piece. Walk him to the centre before anything else.
+
+=== playing-on-ten-minutes
+title: playing on ten minutes
+minutes: 3
+source: chess.com help (rapid starts at 10 minutes); Heisman, on time management
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+Ten minutes is fifteen seconds a move for forty moves. You cannot think deeply each time: so you must know your first ten moves without thinking, and do the three questions in one breath. Keep a minute for the end. Never be the one who loses on time with a won game.
+
+=== simple-when-short
+title: simple when short of time
+minutes: 2
+source: Anderson, Kleinberg and Mullainathan 2016 (errors rise sharply as time runs out)
+
+@fen 6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1
+Errors climb when seconds run short, and hardly before. Under a minute, play the safest move that keeps things simple: trade, guard, stay out of checks. A draw you have kept is worth more than a win you could not find.
+
+=== the-woodpecker
+title: the woodpecker
+minutes: 2
+source: Smith and Tikkanen, The Woodpecker Method (schedule as Chessable's account gives it); Cepeda et al. 2008 (spacing)
+
+@fen 6k1/5ppp/8/8/8/8/5PPP/6K1 w - - 0 1
+The idea: solve the same tactics again and again, each round quicker, until you see them at once. Everything you ever missed has been coming back on its schedule; this week it comes back as a flood. What is hard to see today, you will see in a game.
+
+=== capablanca-simple-chess
+title: Capablanca's simple chess
+minutes: 4
+source: Capablanca as a model; Chernev, Logical Chess: Move by Move
+
+@fen 8/5ppk/8/P7/1P6/2PK4/5P2/8 w - - 0 1
+He made it look easy because he aimed at the ending from the first move. No combination for its own sake: better pieces, one weakness, trade, then the king walks in. When you want to know what to do in a quiet position, ask what the ending would want.
+
+=== rubinstein-rook-ending
+title: Rubinstein's rook endings
+minutes: 3
+source: Rubinstein as a model; Silman, Complete Endgame Course
+
+@fen 8/5ppk/8/8/P7/R7/5PPP/r5K1 w - - 0 1
+The rook attacks, the king comes up, the pawn stays beside the rook. A pawn ahead is rarely enough, so he made sure every piece was doing the most it could first. Half the endings you will ever play are rook endings: they are worth the study.
+
+=== a-model-attack
+title: a model attack
+minutes: 3
+source: Chernev, Logical Chess: Move by Move
+
+@fen r1bq1rk1/pp3ppp/2n1pn2/2bp4/8/2NBPN2/PPP2PPP/R1BQ1RK1 w - - 0 8
+A fine attack has steps: develop first; then bring pieces towards the king, one by one, without him seeing why; then open the line; then strike. Most attacks fail because they begin at the last step.
+
+=== queen-endings
+title: queen endings
+minutes: 3
+source: Silman, Complete Endgame Course, part six
+
+@fen 8/5pk1/6p1/8/P7/4q1P1/Q4PK1/8 w - - 0 1
+Two queens and a few pawns: checks everywhere. The passed pawn counts most; the king that has shelter from checks counts next. A queen in the centre guards and attacks everything. Think of perpetual before you push.
+---
+@drill queenEndgame 4 0
+Watch the checks.
+
+=== heavy-pieces
+title: heavy pieces together
+minutes: 3
+source: Lichess theme queenRookEndgame; Seirawan, Winning Chess Endings
+
+@fen 3r2k1/5ppp/8/8/8/1Q6/5PPP/3R2K1 w - - 0 1
+Queen and rook: the back rank and the seventh are everything. Your own king safety first; then a battery on an open file. Many of these are decided by a single check that picks up a rook.
+---
+@drill queenRookEndgame 4 0
+King first.
+
+=== gambits-at-1500
+title: gambits you will meet
+minutes: 3
+source: Seirawan, Winning Chess Openings; Lichess theme attackingF2F7
+
+@fen rnbqkbnr/ppp2ppp/8/3pp3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 3
+Online people play gambits to catch you out. Most can be taken: count, grab the pawn if nothing falls, give some of it back to finish developing. Keep your king in mind. A gambit you have played against once holds no fear.
+
+=== the-online-opponent
+title: the online opponent
+minutes: 2
+source: chess.com help (Glicko, rating deviation); Heisman, on playing stronger opponents
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+A rating is a blurred number. Opponents below you will swindle, above you will blunder. Play the board, not the rating. A new account moves fast at first: do not read much into the first ten games.
+
+=== when-you-lose
+title: when you lose
+minutes: 2
+source: Heisman: "Don't be afraid of losing. Be afraid of playing a game and not learning something."
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+You will lose hundreds of games, as everyone has. Stop after two losses in a row. Look at where it turned, say why in one sentence. The player who improves is the one who wants to know.
+
+=== a-review-of-your-own
+title: a review of your own
+minutes: 2
+source: Heisman, on review; Roediger and Karpicke 2006 (retrieval)
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+Before any engine: go through your game by yourself. Where did it turn, what were you thinking then? Only then look. Your own judgement is what you are training; the engine only checks it.
+
+=== what-to-do-next
+title: what to do next
+minutes: 2
+source: Heisman, on slow games; Yusupov, Build Up Your Chess
+
+@fen rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1
+Play real people now: chess.com, ten minutes or longer, when you are fresh. Go on reviewing. Silman's next chapters, Yusupov's books, a club. You have a way of working that will carry you long after this year.

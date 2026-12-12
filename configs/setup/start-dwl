@@ -1,0 +1,153 @@
+#!/bin/sh
+# /usr/local/bin/start-dwl — the session the login (kawa-greet) starts (installed by setup.sh).
+# Works with or without theme.sh: without it, dwl runs with upstream defaults and no autostart.
+
+# gpu_card — the graphics card the desktop draws on: of two (a graphics card beside the CPU's
+# own graphics, switched on), the one with the most video memory — wlroots would otherwise
+# take the one the firmware started on, often the CPU's, and games and video follow it.
+# One card: that one. → /dev/dri/cardN, or nothing, with why on stderr (wlroots then picks)
+gpu_card() {
+  sys=${KAWA_SYSFS:-/sys}; best="" most=-1 cards=0 only=""
+  for d in "$sys"/class/drm/card*; do
+    c=${d##*/}
+    case $c in card*-*|'card*') continue ;; esac     # (card1-DP-1: a screen's socket, not a card)
+    cards=$((cards + 1)); only=$c
+    v=$(cat "$d/device/mem_info_vram_total" 2>/dev/null) || continue
+    case $v in ''|*[!0-9]*) continue ;; esac
+    if [ "$v" -gt "$most" ]; then most=$v best=$c; fi
+  done
+  if [ "$cards" -eq 1 ]; then echo "/dev/dri/$only"; return 0; fi
+  if [ "$cards" -eq 0 ]; then echo "start-dwl: no graphics card in $sys/class/drm — wlroots picks" >&2; return 0; fi
+  if [ -z "$best" ]; then echo "start-dwl: $cards graphics cards, none saying its video memory — wlroots picks" >&2; return 0; fi
+  echo "start-dwl: $cards graphics cards: drawing on $best, the one with the most video memory" >&2
+  echo "/dev/dri/$best"
+}
+# start-dwl --gpu: that card as WLR_DRM_DEVICES=…, or nothing — the login screen's cage takes
+# it too (setup.sh's greetd command), so both draw on the same card. Its note goes to the
+# journal (journalctl -t start-dwl), never the console: greetd hands the login screen's
+# command tty1 as its output, and a line there would show for a moment before cage takes
+# the screen — at every boot and every logout
+if [ "${1:-}" = --gpu ]; then
+  card=$( { gpu_card 2>&1 >&3 | systemd-cat -t start-dwl; } 3>&1 )
+  [ -n "$card" ] && echo "WLR_DRM_DEVICES=$card"
+  exit 0
+fi
+
+export XDG_SESSION_TYPE=wayland
+export XDG_SESSION_DESKTOP=dwl
+export XDG_CURRENT_DESKTOP=wlroots
+
+# keyboard (from fedokawaii.conf, filled in by setup.sh)
+export XKB_DEFAULT_LAYOUT="@KB_LAYOUTS@"
+export XKB_DEFAULT_OPTIONS="@KB_TOGGLE@"
+
+# toolkits: Wayland first, XWayland when an app has no Wayland support
+export QT_QPA_PLATFORM="wayland;xcb"
+export QT_QPA_PLATFORMTHEME=qt6ct
+export GDK_BACKEND="wayland,x11"
+# file dialogs through the portal, so they are the desktop's (yazi, see wlroots-portals.conf):
+# GTK 3 programs only with this (it also sends their print dialog through the portal — the
+# same GTK dialog); GTK 4 (4.22) and Firefox use the portal by themselves whenever it runs
+export GTK_USE_PORTAL=1
+# SDL_VIDEODRIVER is deliberately not set: games bundling an older SDL2 fail to start
+# when it is, and SDL3 already picks Wayland by itself.
+export _JAVA_AWT_WM_NONREPARENTING=1
+
+export EDITOR=nvim VISUAL=nvim TERMINAL=foot BROWSER=kawa-browser
+# the pointers: "default" is ~/.local/share/icons/default, a link to the Sumi pointers of the
+# theme in use (kawa-theme re-points it), so programs reading this follow the theme too
+export XCURSOR_THEME=default XCURSOR_SIZE=24
+# where programs keep their files (the XDG folders, CARGO_HOME…, and $CARGO_HOME/bin on PATH:
+# rustup's Rust): the same in the session as in every shell (setup.sh installs it with this file)
+. /etc/profile.d/fedokawaii-home.sh
+export PATH="$HOME/.local/bin:$PATH"
+# Flatpak's own exports on XDG_DATA_DIRS (Steam, Flathub's: its launcher entry and icon), as a login
+# shell has them: flatpak's profile script (flatpak 1.18, /etc/profile.d/flatpak.sh, read 9 Dec 2026)
+[ -r /etc/profile.d/flatpak.sh ] && . /etc/profile.d/flatpak.sh
+
+mkdir -p "$HOME/.cache"
+LOG="$HOME/.cache/dwl.log"
+
+# one desktop at a time: a second dwl (start-dwl typed in a terminal, or on another console)
+# would share this one's runtime folder — the bar's files, the session's services — and
+# stop them when it ends
+# (a test's dwl, off-screen with a runtime folder of its own, is no desktop: only one in this session's)
+pid=""
+for p in $(pgrep -xu "$(id -u)" dwl 2>/dev/null); do
+  { tr '\0' '\n' <"/proc/$p/environ"; } 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" && { pid=$p; break; }
+done
+if [ -n "$pid" ]; then
+  printf 'start-dwl: the desktop is already running (dwl, process %s): one at a time.\n' "$pid" >&2
+  exit 1
+fi
+# Fedora 45 draws its text consoles (Ctrl+Alt+F2…) with kmscon, a program that holds the
+# screen itself: started from one, the session asks kmscon to hand the screen over, and to
+# take it back afterwards — through the helper kmscon names in KMS_START_SCRIPT
+# (kmscon-launch-gui). The session starts again without kmscon's two marks, knowing it was
+# handed over (KAWA_KMSCON, for the rescue screen below).
+if [ -n "${KMS_START_SCRIPT:-}" ] && command -v "$KMS_START_SCRIPT" >/dev/null 2>&1; then
+  exec "$KMS_START_SCRIPT" env -u KMS_START_SCRIPT -u TERM_SESSION_TYPE KAWA_KMSCON=1 "$0"
+fi
+from_kmscon=${KAWA_KMSCON:-}; unset KAWA_KMSCON
+# the session before keeps its log beside the new one: what dwl said before a crash
+[ -s "$LOG" ] && mv -f "$LOG" "$LOG.old"
+: >"$LOG"
+# the card dwl draws on (gpu_card above; its one list separator is ':', a path has none)
+card=$(gpu_card 2>>"$LOG")
+[ -n "$card" ] && export WLR_DRM_DEVICES="$card"
+
+# the compositor: dwl — or, should it be unable to start (missing, a library missing, or it
+# stops at once), a rescue screen on this console instead of a login that only loops back:
+# fedokawaii repair builds it again
+rescue() {
+  printf 'start-dwl: the desktop could not start: %s\n' "$1" >>"$LOG"
+  # a dwl that ran for a moment may have started the graphical session for systemd (its
+  # autostart): end it, so no portal waits for a display that is gone
+  systemctl --user stop dwl-session.target 2>/dev/null
+  systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP \
+    XDG_SESSION_DESKTOP XDG_SESSION_TYPE 2>/dev/null
+  printf '\n  The desktop could not start: %s.\n\n' "$1"
+  printf '  This console works as usual. To put things right:\n\n'
+  printf '      fedokawaii repair      finds what broke and fixes it\n'
+  printf '      fedokawaii snapshots   the whole system as it was before an update (your files stay)\n\n'
+  printf '  What dwl said: %s · Ctrl+D logs out.\n\n' "$LOG"
+  # (handed over by kmscon: back to the shell you started from, once kmscon shows it again —
+  # a new one now would wait unseen, while kmscon still keeps the screen dark)
+  [ -n "$from_kmscon" ] && exit 1
+  exec bash -l
+}
+runs() { [ -x "$1" ] && ! ldd "$1" 2>/dev/null | grep -q 'not found'; }
+DWL=/usr/local/bin/dwl
+if ! runs "$DWL"; then
+  if [ ! -x "$DWL" ]; then rescue "dwl is not installed ($DWL)"
+  else rescue "dwl is missing a library ($(ldd "$DWL" 2>/dev/null | awk '/not found/ { print $1; exit }'))"; fi
+fi
+AUTOSTART="$HOME/.config/dwl/autostart.sh"
+# dwl runs its startup command through sh -c: a home folder with a space or a quote in its
+# name is quoted for it
+case $AUTOSTART in
+  *[!A-Za-z0-9/._-]*) STARTUP="'$(printf '%s' "$AUTOSTART" | sed "s/'/'\\\\''/g")'" ;;
+  *)                  STARTUP=$AUTOSTART ;;
+esac
+# at_once BINARY — run the session; true when it never really started (gone within five
+# seconds, with an error; its status in rc). Timed by the uptime, not the clock: chrony may
+# set the clock back hours meanwhile (dual boot: Windows keeps the hardware clock in local
+# time), and a crash an hour later would look like one at once.
+at_once() {
+  read -r t0 _ </proc/uptime 2>/dev/null || t0=0
+  if [ -x "$AUTOSTART" ]; then "$1" -s "$STARTUP" >>"$LOG" 2>&1; else "$1" >>"$LOG" 2>&1; fi
+  rc=$?
+  read -r t1 _ </proc/uptime 2>/dev/null || t1=0
+  [ "$rc" -ne 0 ] && [ $(( ${t1%.*} - ${t0%.*} )) -lt 5 ]
+}
+# (a build that starts and stops at once — a change to config.h, say — is a rescue too)
+if at_once "$DWL"; then rescue "dwl stopped at once (exit $rc)"; fi
+
+# logged out: end the graphical session for systemd (the portals stop with it) and take
+# this session's display out of the environment of what systemd --user starts later. The
+# stop is queued, not waited for (--no-block): the login screen comes back at once instead
+# of after the portals have ended, while the screen shows only the blank console between
+systemctl --user --no-block stop dwl-session.target 2>/dev/null
+systemctl --user unset-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP \
+  XDG_SESSION_DESKTOP XDG_SESSION_TYPE 2>/dev/null
+exit 0

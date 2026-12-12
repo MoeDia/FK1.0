@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# kawa-help — Super+/ : every keybinding, its keys drawn as keycaps, type to filter (Esc closes). A menu of the panel's
+# (kawa-menu; docs/design-system.md): the keys of the program you are in first — its sheet,
+# ~/.config/fedokawaii/keys/NAME.txt —, then the desktop's (keybinds.txt), then every other
+# program's; each part under its icon and name (what its heading says after a colon or in
+# brackets at the heading's end), an info row a binding — only read, nothing to choose: the key
+# as the row's name, what it does in a column of its own (the panel puts it two gaps after the
+# longest key). A row is a key, then its description from column 24 on (a key that runs past it:
+# after its gap of two spaces); a line starting with # is the sheet's own note (its sources).
+# What is typed finds by its letters in order too ("lck": the lock screen), the best first.
+# The program you are in: the focused window as the bar knows it (kawa-dwlstatus: its app id
+# and title) — one of ours by its app id (kawa-git …, zathura, mpv), a popup of ours
+# by its title (wallpaper, notes, clipboard, quick settings' mixer and pairing windows, the file dialog's
+# "open file" …: yazi), a terminal by its title: yazi titles itself "Yazi: …", nvim "nvim" (or the
+# program in its terminal buffer: lazygit), the shell names any other program with a sheet while
+# it runs (fedokawaii.sh, __kawa_preexec).
+# No arguments (--help: this text).
+set -u
+case ${1:-} in
+  "") ;;
+  -h|--help) sed -n '2,/^set -u/{/^set -u/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
+  *) echo "usage: kawa-help   (no arguments: the keybinding sheet)" >&2; exit 2 ;;
+esac
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/icons.sh"
+f="$HOME/.config/fedokawaii/keybinds.txt" keys="$HOME/.config/fedokawaii/keys"
+[[ -r $f ]] || { notify-send -a desktop -u critical -- "$ICON_KEYBOARD  keybindings" "keybinds.txt is missing — fedokawaii repair puts it back"; exit 1; }
+export LC_ALL=C.UTF-8                            # (a column a character)
+# part_icon NAME → K, the part's icon, by the first word of its name: a part of the desktop's,
+# or a program's (a part of your own: the keycap; no subshell: the sheet is built at every
+# press, the one that closes it too)
+part_icon() {
+  case ${1%%[^a-z-]*} in
+    launch) K=$ICON_KAKEJIKU_SMALL ;; screenshots) K=$ICON_CAMERA ;; windows) K=$ICON_WINDOW ;; workspaces) K=$ICON_TILE ;;
+    sound) K=$ICON_SPEAKER ;; terminal) K=$ICON_TERMINAL ;; files|yazi) K=$ICON_FOLDER ;; drives) K=$ICON_DRIVE ;;
+    session) K=$ICON_POWER ;;
+    nvim) K=$ICON_CODE ;; lazygit) K=$ICON_BRANCH ;; btop) K=$ICON_CPU ;; wiremix) K=$ICON_SLIDERS ;;
+    bluetui) K=$ICON_BLUETOOTH ;; visidata) K=$ICON_SHEET ;; gdu) K=$ICON_USAGE ;; zathura) K=$ICON_PAGES ;;
+    torrents) K=$ICON_DOWNLOAD ;;   # (visidata: vd.txt's parts are headed by the program's full name)
+    mpv) K=$ICON_MONITOR ;; notes) K=$ICON_NOTE ;; clipboard) K=$ICON_CLIPBOARD ;;
+    wallpaper) K=$ICON_PICTURE ;; system) K=$ICON_SEC_SYSTEM ;; typing) K=$ICON_KEYBOARD ;; chess) K=$ICON_KNIGHT ;; lessons|lesson) K=$ICON_MORTARBOARD ;;
+    *) K=$ICON_KEYCAP ;;
+  esac
+}
+# split LINE — the key and its description, each without the spaces around it (KEY, DESC).
+# The description starts after the first gap of two spaces or more that ends at column 24 or
+# later (the sheet's column, or past it for a longer key); with none, at the first word that
+# starts there (a key of 23 that leaves a single space)
+split() {
+  local l=$1 i=0 rest=$1 e=0 gap='^([^ ]| [^ ])* {2,}'
+  while [[ $rest =~ $gap ]]; do
+    e=$((e + ${#BASH_REMATCH[0]})); rest=${rest:${#BASH_REMATCH[0]}}
+    ((e >= 24)) && { i=$e; break; }
+  done
+  if ((i == 0)); then
+    i=24; while ((i < ${#l})) && ! [[ ${l:i:1} != " " && ${l:i-1:1} == " " ]]; do i=$((i + 1)); done
+  fi
+  KEY=${l:0:i} DESC=${l:i}
+  KEY=${KEY%"${KEY##*[! ]}"} DESC=${DESC#"${DESC%%[! ]*}"}
+}
+# sheet FILE — the menu's lines: "── name: more ───" or "── name (more) ───" a part (its name; the
+# more at its end), "# …" the sheet's note (left out), any other line an info row (no glyph: the
+# key, then what it does); blank lines left out
+sheet() {
+  local l t v K
+  while IFS= read -r l; do
+    [[ -n ${l//[[:space:]]/} && $l != '#'* ]] || continue
+    if [[ $l == ─* ]]; then
+      t=${l#"${l%%[!─ ]*}"}; t=${t%"${t##*[!─ ]}"}
+      v=""
+      if [[ $t == *": "* ]]; then v=${t#*: } t=${t%%: *}
+      elif [[ $t =~ ^(.*[^ ])\ +\((.*)\)$ ]]; then t=${BASH_REMATCH[1]} v=${BASH_REMATCH[2]}; fi
+      part_icon "$t"; printf 'part\t%s\t%s\t%s\n' "$K" "$t" "$v"
+    else
+      split "$l"; printf 'info\t\t%s\t%s\n' "$KEY" "$DESC"
+    fi
+  done <"$1"
+}
+# here — the sheet of the program you are in (its name, or nothing): the focused window as
+# kawa-dwlstatus keeps it for the bar, dwl-bar/appid.json and title.json (JSON; the title in the
+# bar's markup: a span around it, & < > as entities) — read with bash alone
+here() {
+  local d=${XDG_RUNTIME_DIR:-/run/user/$UID}/dwl-bar j app="" title="" s=""
+  { IFS= read -r j <"$d/appid.json"; } 2>/dev/null && [[ $j =~ \"text\":\"([^\"\\]*)\" ]] && app=${BASH_REMATCH[1]}
+  if { IFS= read -r j <"$d/title.json"; } 2>/dev/null && [[ $j =~ \"text\":\"(([^\"\\]|\\.)*)\" ]]; then
+    title=${BASH_REMATCH[1]}; title=${title#<span*>}; title=${title%</span>}
+    title=${title//\\\"/\"}; title=${title//\\\\/\\}
+    title=${title//&lt;/<}; title=${title//&gt;/>}; title=${title//&amp;/&}
+  fi
+  case $app in
+    kawa-git) s=lazygit ;; kawa-disk) s=gdu ;; kawa-tables) s=vd ;; kawa-torrents) s=torrents ;; kawa-learn) s=learn ;;
+    org.pwmt.zathura) s=zathura ;; mpv) s=mpv ;;
+  esac
+  # a terminal's title names the program in front: the shell's hook, yazi, nvim (and what runs in
+  # its terminal buffer) title it themselves — nvim opened from yazi or lazygit too; quick
+  # settings' windows are named for what they do
+  case $app in
+    foot|footclient|float|kawa-dialog|kawa-git|kawa-disk|kawa-tables)
+      case $title in
+        "Yazi: "*|"open file"|"open files"|"open folder"|"open folders"|"save file") s=yazi ;;   # (the file dialog: kawa-pick's locked titles)
+        mixer) s=wiremix ;; "pair a device") s=bluetui ;; clipboard) s=clip ;;   # (Super+V's window: kawa-term --once clipboard)
+        *) [[ $title =~ ^[a-z0-9-]+$ && -r $keys/$title.txt ]] && s=$title ;;
+      esac ;;
+  esac
+  [[ -n $s && -r $keys/$s.txt ]] && HERE=$s
+}
+HERE=""
+here
+# (the field to type in bare, as the launcher's: the cursor in it says enough — a prompt is for a
+# field that needs words of its own: a size, an order, a passphrase's lock)
+{
+  [[ -n $HERE ]] && sheet "$keys/$HERE.txt"
+  sheet "$f"
+  for k in "$keys"/*.txt; do
+    [[ -r $k && $k != "$keys/$HERE.txt" ]] && sheet "$k"
+  done
+} | kawa-menu --prompt "" --fuzzy --caps --lines 24 >/dev/null || true

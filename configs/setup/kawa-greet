@@ -1,0 +1,393 @@
+#!/usr/bin/python3
+"""/usr/local/bin/kawa-greet USER — the login screen. greetd runs it in cage (a kiosk
+compositor: one full-screen window) on tty1, as its own user (greetd).
+
+It is the lock screen — the first lock of the day (his card, S239, S241.1; tools/build-lock4.py, the same pictures
+kawa-lockmod draws): the desk's one colour, his card face down at 4 px an art pixel, its top at y 230, the box 32 px
+under it, an accent dot for every key typed, 16 px apart, the row centred, never more than 14 shown, then the caret.
+A wrong password: the card shakes sideways (-10 10 -8 8 -5 5 -2 0 px, 40 ms a step), then the dots clear; it stays face
+down. The right one (greetd's yes first): the card turns — narrowed to its edge in 6 steps of 34 ms, columns sampled
+nearest, widened to the face in 6 more —, the face holds 1.2 s; its last picture is kept in /run/kawa-login (setup.sh's
+folder) for dwl, which lays it over the desktop from its first frame and takes it off at once when the bar is drawn
+(KAWA_LOGIN_PICTURE, handed to the session); /usr/local/bin/start-dwl, the desktop, is started by greetd once this
+program is gone. No date, no
+time, no keys, no words but the system's own on the way (an expiring password, a session that will not start),
+each its own line under the box. The check runs beside the screen, so the screen never waits for greetd.
+
+The key that wakes the computer only wakes it: from logind's word that the machine is going to
+sleep (PrepareForSleep) until 2 s after it is awake again, every key and click is swallowed —
+an Enter that woke it is never a wrong password. An Enter in an empty field is never a try.
+
+There is one person on this computer, so there is no user name to type: setup writes yours
+into greetd's settings (/etc/greetd/fedokawaii.toml), which hand it to this program.
+
+Its look: /usr/local/share/fedokawaii/greeter/<theme>/ (gtklock.css, the lock's pictures and the words' face, both themes:
+setup copies the desktop's own), dark or light as the clock says (kawa-sun: light from sunrise to sunset where the PC is,
+offline; /usr/local/bin/kawa-sun).
+
+greetd's protocol: JSON messages over the socket in $GREETD_SOCK, each after its length
+(4 bytes, the machine's byte order) — create_session, post_auth_message_response,
+start_session, cancel_session (man 7 greetd-ipc).
+"""
+import ctypes
+import json
+import math
+import os
+import socket
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+import cairo
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, Gio, GLib, Gtk  # noqa: E402
+
+SESSION = ["/usr/local/bin/start-dwl"]
+LAST = "/run/kawa-login/last.raw"         # its last picture, for dwl ("kawa-login W H\n", XRGB8888 rows)
+SHARE = "/usr/local/share/fedokawaii/greeter"
+SUN = "/usr/local/bin/kawa-sun"                # (the mood by the clock)
+GUARD = 2.0                                # seconds after a wake that keys and clicks only wake
+ENTER = (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_ISO_Enter)
+WRONG = "wrong password"                    # (said by the scene: the card shakes)
+SCENE_W, SCENE_H = 1920, 1080              # (kawa-lockmod's numbers, from here on)
+CARD_S, CARD_TOP, BOX_GAP = 4, 230, 32     # the card: 4 screen px an art px, its top; the box under it
+PITCH, SHOWN = 16, 14                       # the dots' pitch, the most of them
+SHAKE, SHAKE_MS = (-10, 10, -8, 8, -5, 5, -2, 0), 40
+TURN_STEPS, TURN_MS, FACE_MS = 6, 34, 1200
+WORDS_Y = 32                                # the line of words, under the box
+
+
+class Scene:
+    """The lock's pictures, from FOLDER."""
+
+    def __init__(self, folder):
+        png = lambda n: cairo.ImageSurface.create_from_png(f"{folder}/lock-{n}.png")   # noqa: E731
+        self.ground, self.box, self.dot, self.caret, self.back, self.face = map(
+            png, ("ground", "box", "dot", "caret", "card-back", "card-face"))
+        if (self.ground.get_width(), self.ground.get_height()) != (SCENE_W, SCENE_H):
+            raise ValueError("lock-ground.png is not 1920 x 1080")
+        self.bw, self.bh = self.box.get_width(), self.box.get_height()
+        self.box_y = CARD_TOP + self.back.get_height() * CARD_S + BOX_GAP
+        rim = f"{folder}/lock-card-rim.png"       # (light only: the card's hairline ink, S245.1)
+        self.rim = cairo.ImageSurface.create_from_png(rim) if os.path.exists(rim) else None
+
+    def fit(self, w, h):
+        """The scale (whole: every pixel one block, the screen covered) and the corner of the scene on a W × H screen."""
+        n = max(1, -(-w // SCENE_W), -(-h // SCENE_H)) if w >= SCENE_W or h >= SCENE_H else 1
+        return n, (w - SCENE_W * n) // 2, (h - SCENE_H * n) // 2
+
+
+def narrowed(side, frac):
+    """A side of the card at frac of its width, every column one of its own, sampled nearest (the turn)."""
+    w, h = side.get_width(), side.get_height()
+    cols = max(1, round(w * frac))
+    out = cairo.ImageSurface(cairo.FORMAT_ARGB32, cols, h)
+    side.flush()
+    src, dst, ss, ds = side.get_data(), out.get_data(), side.get_stride(), out.get_stride()
+    for c in range(cols):
+        f = min(w - 1, int((c + 0.5) * w / cols))
+        for y in range(h):
+            dst[y * ds + 4 * c:y * ds + 4 * c + 4] = src[y * ss + 4 * f:y * ss + 4 * f + 4]
+    out.mark_dirty()
+    return out
+
+
+def rimmed(cr, side, x, y, sc, n, rim):
+    """The card's 1 px hairline, as kawa-lockmod's rimmed(): on its outermost screen pixels along its rounded corners (a
+    strip n px inside every exposed side of an opaque art pixel, a square in each inner corner of a step)."""
+    w, h, st = side.get_width(), side.get_height(), side.get_stride()
+    side.flush()
+    rim.flush()
+    d, r = side.get_data(), rim.get_data()
+    cr.set_source_rgb(r[2] / 255, r[1] / 255, r[0] / 255)
+    solid = lambda i, j: 0 <= i < w and 0 <= j < h and d[j * st + 4 * i + 3] != 0   # noqa: E731
+    for j in range(h):
+        for i in range(w):
+            if not solid(i, j):
+                continue
+            px, py = x + i * sc, y + j * sc
+            u, dn, lf, rt = not solid(i, j - 1), not solid(i, j + 1), not solid(i - 1, j), not solid(i + 1, j)
+            for on, rx, ry, rw, rh in ((u, px, py, sc, n), (dn, px, py + sc - n, sc, n), (lf, px, py, n, sc),
+                                       (rt, px + sc - n, py, n, sc),
+                                       (not u and not lf and not solid(i - 1, j - 1), px, py, n, n),
+                                       (not u and not rt and not solid(i + 1, j - 1), px + sc - n, py, n, n),
+                                       (not dn and not lf and not solid(i - 1, j + 1), px, py + sc - n, n, n),
+                                       (not dn and not rt and not solid(i + 1, j + 1), px + sc - n, py + sc - n, n, n)):
+                if on:
+                    cr.rectangle(rx, ry, rw, rh)
+    cr.fill()
+
+
+class Greetd:
+    def __init__(self, path):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.connect(path)
+
+    def ask(self, **msg):
+        data = json.dumps(msg).encode()
+        self.sock.sendall(struct.pack("=I", len(data)) + data)
+        head = self._read(4)
+        return json.loads(self._read(struct.unpack("=I", head)[0]))
+
+    def _read(self, n):
+        buf = b""
+        while len(buf) < n:
+            chunk = self.sock.recv(n - len(buf))
+            if not chunk:
+                raise ConnectionError("greetd closed the connection")
+            buf += chunk
+        return buf
+
+
+def theme():
+    """The clock's mood (kawa-sun: light from sunrise to sunset where the PC is, offline), else dark."""
+    try:
+        name = subprocess.run([SUN], capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        name = "dark"
+    return name if name in ("dark", "light") else "dark"
+
+
+class Greeter(Gtk.Window):
+    def __init__(self, user, greetd):
+        super().__init__(title="login")
+        self.user, self.greetd = user, greetd
+        art = f"{SHARE}/{theme()}"
+        css = Gtk.CssProvider()
+        css.load_from_path(f"{art}/gtklock.css")
+        # the desktop's face for the words: it lies in your home, not greetd's: this program's own copy
+        ctypes.CDLL("libfontconfig.so.1").FcConfigAppFontAddFile(None, f"{art}/SumiFace.ttf".encode())
+        Gtk.StyleContext.add_provider_for_screen(self.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_USER)
+        try:
+            self.scene = Scene(art)
+        except (OSError, KeyError, ValueError, cairo.Error) as e:   # (its plain line: the theme's ground)
+            print(f"kawa-greet: no scene ({e})", file=sys.stderr)
+            self.scene = None
+        self.shown, self.dx, self.card, self.moving = 0, 0, None, False   # (the dots; the shake; the turn's step)
+
+        # the password's line (gtklock.css hides it under .kawa: the scene draws what is typed)
+        self.entry = Gtk.Entry(name="input-field", xalign=0.5, visibility=False,
+                               invisible_char=ord("◆"), caps_lock_warning=False,   # (a code point: GTK takes a number)
+                               input_purpose=Gtk.InputPurpose.PASSWORD,
+                               halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        self.entry.connect("activate", self.login)
+        self.error = Gtk.Label(name="error-label", halign=Gtk.Align.CENTER, wrap=True,
+                               max_width_chars=60, justify=Gtk.Justification.CENTER)   # (a long one from PAM: whole)
+        layers = Gtk.Overlay()
+        if self.scene:
+            self.get_style_context().add_class("kawa")
+            self.entry.set_opacity(0)      # (its line unseen from the first frame, whatever the CSS does)
+            self.area = Gtk.DrawingArea(can_focus=False)
+            self.area.connect("draw", self.draw_scene)
+            layers.add(self.area)
+            self.entry.connect("changed", self.typed)
+            self.entry.connect("notify::has-focus", lambda *_: self.redraw())
+            self.entry.connect("notify::sensitive", lambda *_: self.redraw())
+        layers.add_overlay(self.entry)
+        layers.add_overlay(self.error)
+        layers.set_overlay_pass_through(self.error, True)
+        if self.scene:                     # (its place on the scene: kawa-lockmod's twin)
+            layers.connect("get-child-position", self.place_words)
+        else:                              # (the plain login: low on the theme's ground)
+            self.error.set_valign(Gtk.Align.END)
+            self.error.set_margin_bottom(48)
+
+        # the wake guard: asleep (or about to be), and GUARD s after waking, input only wakes
+        self.asleep, self.woke = False, 0.0
+        try:                               # (no system bus: the login stays up, without the guard)
+            Gio.bus_get_sync(Gio.BusType.SYSTEM, None).signal_subscribe(
+                "org.freedesktop.login1", "org.freedesktop.login1.Manager", "PrepareForSleep",
+                "/org/freedesktop/login1", None, Gio.DBusSignalFlags.NONE, self.sleeping)
+        except GLib.Error as e:
+            print(f"kawa-greet: no word of sleeps ({e.message})", file=sys.stderr)
+        for ev in ("key-press-event", "key-release-event", "button-press-event", "button-release-event"):
+            self.connect(ev, self.input)
+
+        self.add(layers)
+        self.fullscreen()
+        self.show_all()
+        if self.scene:                     # (nothing here to point at: no pointer)
+            self.get_window().set_cursor(Gdk.Cursor.new_from_name(self.get_display(), "none"))
+        self.entry.grab_focus()
+
+    # ── the scene: drawn as kawa-lockmod draws the lock ─────────────────────────────────
+    def draw_scene(self, area, cr):
+        s = self.scene
+        n, ox, oy = s.fit(area.get_allocated_width(), area.get_allocated_height())
+
+        def put(surface, x, y, k=1):
+            cr.save()
+            cr.translate(x, y)
+            cr.scale(n * k, n * k)
+            cr.set_source_surface(surface, 0, 0)
+            cr.get_source().set_filter(cairo.FILTER_NEAREST)
+            cr.paint()
+            cr.restore()
+
+        card = self.card or s.back
+        bx, by = ox + (SCENE_W - s.bw) // 2 * n, oy + s.box_y * n
+        put(s.ground, ox, oy)
+        cx = ox + (SCENE_W // 2 + self.dx) * n - card.get_width() * CARD_S * n // 2
+        put(card, cx, oy + CARD_TOP * n, CARD_S)
+        if s.rim:
+            rimmed(cr, card, cx, oy + CARD_TOP * n, CARD_S * n, n, s.rim)
+        put(s.box, bx, by)
+        k = min(self.shown, SHOWN)
+        typing = not self.moving and self.entry.has_focus()
+        row = k * PITCH + (6 if typing else 0)        # (the dots, then the caret: the row centred in the box)
+        sx, my = bx + ((s.bw - row) // 2 + PITCH // 2) * n, by + s.bh * n // 2
+        for i in range(k):
+            put(s.dot, sx + (i * PITCH - s.dot.get_width() // 2) * n, my - s.dot.get_height() * n // 2)
+        if typing:
+            put(s.caret, sx + (k * PITCH - 4 + (2 if k else 0)) * n - (0 if k else s.caret.get_width() * n // 2),
+                my - s.caret.get_height() * n // 2)
+        return False
+
+    def redraw(self):
+        self.area.queue_draw()
+
+    def typed(self, entry):
+        if not self.moving and entry.is_sensitive():
+            self.shown = len(entry.get_text())
+        self.redraw()
+
+    def shake(self, step=0):
+        """The wrong password: the card sideways a step every 40 ms; still again, the dots gone."""
+        self.moving = step < len(SHAKE)
+        self.dx = SHAKE[step] if self.moving else 0
+        if not self.moving:
+            self.shown = len(self.entry.get_text())
+        self.redraw()
+        if self.moving:
+            GLib.timeout_add(SHAKE_MS, self.shake, step + 1)
+        return False
+
+    def turn(self, step=1):
+        """The right password, its yes in hand: the card turns, the face holds, then the login is gone."""
+        s = self.scene
+        self.moving, self.dx = True, 0
+        if step <= 2 * TURN_STEPS:
+            side = s.back if step <= TURN_STEPS else s.face
+            q = math.cos((step if step <= TURN_STEPS else 2 * TURN_STEPS - step) * math.pi / 2 / TURN_STEPS)
+            self.card = narrowed(side, q) if step < 2 * TURN_STEPS else s.face
+            GLib.timeout_add(TURN_MS if step < 2 * TURN_STEPS else FACE_MS, self.turn, step + 1)
+        else:
+            self.leave()
+        self.redraw()
+        return False
+
+    def leave(self):
+        """Its last picture kept for the desktop (dwl rolls it up off it), then gone. Not kept: the
+        desktop comes as it is, and the journal says why."""
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        surf = cairo.ImageSurface(cairo.FORMAT_RGB24, w, h)
+        self.draw(cairo.Context(surf))
+        surf.flush()
+        try:
+            fd = os.open(LAST + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o640)
+            with os.fdopen(fd, "wb") as f:
+                f.write(b"kawa-login %d %d\n" % (w, h))
+                f.write(surf.get_data())
+            os.replace(LAST + ".new", LAST)
+        except OSError as e:
+            print(f"kawa-greet: its last picture not kept for the desktop: {e}", file=sys.stderr)
+        Gtk.main_quit()
+        return False
+
+    # ── input and the login ───────────────────────────────────────────────────────────
+    def sleeping(self, _bus, _sender, _path, _iface, _signal, params):
+        self.asleep = params.unpack()[0]
+        if not self.asleep:
+            self.woke = time.monotonic()
+        if self.scene and not self.asleep:     # (a whole new picture)
+            self.area.queue_draw()
+
+    def guarded(self):
+        return self.asleep or time.monotonic() - self.woke < GUARD
+
+    def input(self, _win, ev):
+        if self.guarded():
+            return True
+        # an Enter in an empty field: nothing to try
+        return (ev.type == Gdk.EventType.KEY_PRESS and ev.keyval in ENTER
+                and self.entry.has_focus() and not self.entry.get_text())
+
+    def place_words(self, layers, child, r):
+        """The lines of words across the screen's middle, under the box (the lock's place for them)."""
+        if child is not self.error:
+            return False
+        s, sw = self.scene, layers.get_allocated_width()
+        n, _, oy = s.fit(sw, layers.get_allocated_height())
+        r.width = min(child.get_preferred_width()[1], sw)
+        r.height = child.get_preferred_height_for_width(r.width)[1]
+        r.x = (sw - r.width) // 2
+        r.y = oy + (s.box_y + s.bh + WORDS_Y) * n
+        return True
+
+    def say(self, text):
+        self.error.set_text(text)
+
+    def login(self, _entry):
+        password = self.entry.get_text()
+        self.say("")
+        self.entry.set_sensitive(False)
+        threading.Thread(target=self.check, args=(password,), daemon=True).start()
+
+    def check(self, password):                  # (beside the screen: greetd may take seconds)
+        notes = []
+        try:
+            ok = self.run_pam(password, notes.append)
+        except (OSError, ConnectionError, ValueError) as e:
+            ok, notes = False, [f"the login service did not answer ({e})"]
+        GLib.idle_add(self.answered, ok, notes)
+
+    def answered(self, ok, notes):
+        if ok:
+            GLib.timeout_add(TURN_MS, self.turn) if self.scene else self.leave()
+            return False
+        tried = len(self.entry.get_text())
+        self.entry.set_text("")
+        self.entry.set_sensitive(True)
+        self.entry.grab_focus()
+        if WRONG in notes and self.scene:
+            notes.remove(WRONG)
+            self.shown = tried
+            self.shake()
+        self.say("\n".join(notes))           # (each its own line: kawa-lockmod's twin)
+        return False
+
+    def run_pam(self, password, say):
+        r = self.greetd.ask(type="create_session", username=self.user)
+        while r.get("type") == "auth_message":
+            kind = r.get("auth_message_type")
+            if kind in ("secret", "visible"):
+                r = self.greetd.ask(type="post_auth_message_response", response=password)
+            else:                          # info or error from PAM: shown, then acknowledged
+                say(r.get("auth_message", "").strip())
+                r = self.greetd.ask(type="post_auth_message_response")
+        if r.get("type") == "success":
+            keep = os.access(os.path.dirname(LAST), os.W_OK)   # (its last picture: setup.sh's folder)
+            r = self.greetd.ask(type="start_session", cmd=SESSION, env=[f"KAWA_LOGIN_PICTURE={LAST}"] if keep else [])
+            if r.get("type") == "success":
+                return True
+        self.greetd.ask(type="cancel_session")
+        say(WRONG if r.get("error_type") == "auth_error" else r.get("description", "the login failed"))
+        return False
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit("usage: kawa-greet USER (greetd runs it: /etc/greetd/fedokawaii.toml)")
+    greetd = Greetd(os.environ["GREETD_SOCK"])
+    win = Greeter(sys.argv[1], greetd)
+    win.connect("destroy", Gtk.main_quit)
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main()

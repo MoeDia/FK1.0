@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# kawa-nowplaying — what is playing (Spotify's web player, mpv, a video in Firefox), on the bar:
+#
+#   ┆ ▣ title - artist ┆
+#
+#   the label   the first tile on the right: what plays — a television with its antenna for a
+#               video, the cassette for sound —, the title, a dash, the artist or the channel,
+#               quieter (design-system §8, §13). The picture is one drawing, still: it never
+#               steps, and there is no meter (the bar has no wings, no cava runs)
+#   paused      the same picture; the title muted. No player → hidden
+# A video or sound: mpv says by its file's name; a browser (Firefox: Chromium's MPRIS gives no
+# address, its picture a PNG of its own) by the picture's shape — a video's frame is wide, a
+# record's sleeve square; no picture at all: sound.
+#
+# One event stream, nothing polled: playerctl --follow (track and play state). A line goes to
+# the bar only when the label changes, so a song playing costs the bar nothing at all.
+#
+# Several players at once (music in Spotify, a paused video in a Firefox tab): the one
+# playing is shown — the last to start, if more than one is — else the last one paused.
+#
+# kawa-nowplaying play-pause|next|previous — the media keys and the bar's clicks: they go to
+# the player the bar shows. (playerctl on its own picks the player that started first: with
+# music playing, Play/Pause would start the paused video on top of it.)
+# Exit status: 0 done (the bar's script: its watcher ended, waybar starts it again) · 1 could
+# not (no player, playerctl missing) · 2 misuse.
+set -u
+US=$'\x1f'                                       # between the fields of a player's line
+SHOWN="${XDG_RUNTIME_DIR:-/run/user/$UID}/kawa-nowplaying.player"   # the player shown, for the keys
+case ${1:-} in
+  play-pause|next|previous)
+    command -v playerctl >/dev/null || exit 1
+    p=$(cat "$SHOWN" 2>/dev/null) play=""
+    # (asked again, should the bar lag behind or not run: a playing player goes first, the
+    # one shown if it is among them)
+    while IFS=$US read -r i s; do
+      [[ $s == Playing ]] || continue
+      [[ $i == "$p" ]] && { play=$i; break; }
+      [[ -n $play ]] || play=$i
+    done < <(timeout 2 playerctl --all-players metadata --format "{{playerInstance}}$US{{status}}" 2>/dev/null)
+    p=${play:-$p}
+    [[ -n $p ]] && timeout 2 playerctl --player="$p" "$1" 2>/dev/null && exit 0
+    exec playerctl "$1" ;;                       # (the bar not running, or its player gone)
+  "") ;;
+  -h|--help) sed -n '2,/^set -u/{/^set -u/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
+  *) echo "usage: kawa-nowplaying [play-pause|next|previous] (kawa-nowplaying --help)" >&2; exit 2 ;;
+esac
+LC_ALL=C.UTF-8                                   # count characters, not bytes
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/icons.sh"
+. "$HOME/.config/fedokawaii/width.sh"   # air: the last letter's own air, for the tile's pad
+__air=''                                  # (air's answer)
+MAX=40                                           # longest "title  artist" (each cut at a word)
+MAXA=16                                          # longest artist: a long one (several names
+                                                 # in a row) would leave no room for the title
+
+esc() {   # esc VAR TEXT — JSON + pango escaping into VAR
+  local s=$2
+  s=${s//[[:cntrl:]]/ }                          # tabs, ESC, CR: not valid in JSON
+  s=${s//\\/\\\\}; s=${s//\"/\\\"}
+  s=${s//&/"&amp;"}; s=${s//</"&lt;"}; s=${s//>/"&gt;"}
+  printf -v "$1" '%s' "$s"
+}
+
+# Where a line may be cut: at a space; on either side of a letter of a script written without
+# spaces (Chinese, Japanese, Thai, Lao, Khmer, Myanmar: each letter stands alone there); never
+# before a mark that belongs to the letter in front of it (an accent, a vowel sign, an emoji's
+# skin tone) nor after a joiner. In code points (LC_ALL=C.UTF-8 above: also in a C session).
+# shellcheck disable=SC2089  # (printf's 'C form: the code point of C, no quote kept)
+point() { printf -v "$1" '%d' "'$2"; }   # point VAR CHAR — its code point
+nospace() {   # nospace CHAR — a letter of a script written without spaces
+  local c; point c "$1"
+  (( (c >= 0x0E00 && c <= 0x0EFF) || (c >= 0x1000 && c <= 0x109F) || (c >= 0x1780 && c <= 0x17FF) ||
+     (c >= 0x2E80 && c <= 0x2FDF) || (c >= 0x3001 && c <= 0x31FF) || (c >= 0x3400 && c <= 0x4DBF) ||
+     (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFF00 && c <= 0xFFEF) ||
+     (c >= 0x20000 && c <= 0x3FFFF) ))
+}
+mark() {   # mark CHAR — part of the letter before it (combining, vowel sign, selector, skin tone)
+  local c; point c "$1"
+  (( (c >= 0x0300 && c <= 0x036F) || (c >= 0x0483 && c <= 0x0489) || (c >= 0x0591 && c <= 0x05C7) ||
+     (c >= 0x0610 && c <= 0x061A) || (c >= 0x064B && c <= 0x065F) || c == 0x0670 ||
+     (c >= 0x06D6 && c <= 0x06ED) || (c >= 0x0900 && c <= 0x0903) || (c >= 0x093A && c <= 0x094F) ||
+     c == 0x0E31 || (c >= 0x0E34 && c <= 0x0E3A) || (c >= 0x0E47 && c <= 0x0E4E) ||
+     c == 0x0EB1 || (c >= 0x0EB4 && c <= 0x0EBC) || (c >= 0x0EC8 && c <= 0x0ECD) ||
+     (c >= 0x102B && c <= 0x103E) || (c >= 0x17B4 && c <= 0x17D3) || (c >= 0x1AB0 && c <= 0x1AFF) ||
+     (c >= 0x1DC0 && c <= 0x1DFF) || c == 0x200D || (c >= 0x20D0 && c <= 0x20FF) ||
+     (c >= 0x3099 && c <= 0x309A) || (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0xFE20 && c <= 0xFE2F) ||
+     (c >= 0x1F3FB && c <= 0x1F3FF) || (c >= 0xE0100 && c <= 0xE01EF) ))
+}
+words() {   # words TEXT N — TEXT in at most N letters, cut where a line may break (above);
+            # a single long word of spaced script loses its last letters, never half a letter
+  local s=$1 k=$2 a b
+  while ((k > 0)); do
+    a=${s:k-1:1} b=${s:k:1}
+    if [[ $b == ' ' || $a == ' ' ]]; then break; fi
+    if ! mark "$b" && [[ $a != $'\u200d' ]] && { nospace "$a" || nospace "$b"; }; then break; fi
+    ((k--))
+  done
+  a=${s:0:k}
+  [[ -z ${a//[ —-]/} ]] && {   # no place to break (one long word): at a letter's edge
+    k=$2; while ((k > 1)) && { mark "${s:k:1}" || [[ ${s:k-1:1} == $'\u200d' ]]; }; do ((k--)); done
+    a=${s:0:k}
+  }
+  a=${a%"${a##*[! —-]}"}
+  printf '%s' "$a"
+}
+status="" artist="" title="" last="" kind=sound
+# kind PLAYER URL ART — what plays is a video, or sound (see the header): sets kind; the
+# picture's size read from its PNG header (once a track: a change of track, not a frame)
+kind_of() {
+  local u=${2,,} f w h
+  kind=sound
+  case $1 in
+    mpv*) [[ -n $u ]] || return 0
+          case $u in *.mp3|*.flac|*.ogg|*.oga|*.opus|*.m4a|*.wav|*.aac|*.wma|*.ape|*.alac|*.aiff|*.mka) ;; *) kind=video ;; esac
+          return 0 ;;
+  esac
+  f=${3#file://}
+  [[ $3 == file://* && -r $f ]] || return 0
+  # (a PNG only — its signature and its IHDR chunk first, then the size: another picture's
+  # bytes there mean nothing; Chromium writes PNG)
+  read -r w h < <(od -An -tu1 -N24 -- "$f" 2>/dev/null | tr '\n' ' ' | awk '$1 == 137 && $2 == 80 && $3 == 78 && $4 == 71 && $13 == 73 && $14 == 72 && $15 == 68 && $16 == 82 { print $17*16777216+$18*65536+$19*256+$20, $21*16777216+$22*65536+$23*256+$24 }')
+  [[ $w =~ ^[0-9]+$ && $h =~ ^[0-9]+$ ]] && ((h > 0 && w * 4 > h * 5)) && kind=video
+  return 0
+}
+show() {
+  local out t n body tape a=$artist
+  if [[ -z $title || ( $status != Playing && $status != Paused ) ]]; then
+    out='{"text":""}'
+  else
+    # too long: cut at a word's end (a single long word loses its last letters) — never "…"
+    ((${#a} > MAXA)) && a=$(words "$a" "$MAXA")
+    t=$title n=$((MAX - ${#a} - (${#a} ? 2 : 0)))
+    ((${#t} > n)) && t=$(words "$t" "$n")
+    air "x${a:-$t}"; __air=${__air#* }    # (the tile's end: the artist's last letter, or the title's)
+    esc body "$t"
+    if [[ -n $a ]]; then
+      esc a "$a"
+      # (a dash, then the artist or the channel: the bar's one ink, the design of 16 Nov 2026)
+      body+=" - $a"
+    fi
+    # (the title's own line under Sumi Bar's: the sign before it holds the line and the baseline at the face's
+    # 12 px (the box's 26 rows, §8); a song's name in a script the face lacks, drawn in a taller face, would
+    # grow the bar a row or two (GTK 3 measured: 14 px 28-29 rows, 12 px 27-28, 9 px and under 26 always))
+    # shellcheck disable=SC2089  # pango markup going into JSON: single quotes on purpose
+    body="<span line_height='8192'>$body</span>"
+    # (ICON_BAR_*: the icon's ink, then exactly 8 px to the words) — one picture, still, whether
+    # it plays or is paused
+    if [[ $kind == video ]]; then tape=$ICON_BAR_TV_0; else tape=$ICON_BAR_CASSETTE_A; fi
+    if [[ $status == Paused ]]; then
+      out="{\"text\":\"$tape$body\",\"class\":[\"paused\",\"$__air\"]}"
+    else
+      out="{\"text\":\"$tape$body\",\"class\":[\"playing\",\"$__air\"]}"
+    fi
+  fi
+  [[ $out == "$last" ]] && return
+  # the bar is gone (waybar ignores SIGPIPE, and so does its child: a write just fails) —
+  # end here, playerctl with it, rather than follow music for nobody
+  printf '%s\n' "$out" 2>/dev/null || exit 0
+  last=$out
+}
+
+# pick LINE — what to show after LINE, one player's change: itself if it plays; else a player
+# still playing (a video paused in a tab must not hide the music); else itself if paused, or
+# else another paused one. (One playerctl per change of a player.)
+FMT="{{playerInstance}}$US{{status}}$US{{artist}}$US{{title}}$US{{xesam:url}}$US{{mpris:artUrl}}"
+pick() {
+  local l s paused=""
+  IFS=$US read -r _ s _ <<<"$1"
+  [[ $s == Playing ]] && { printf '%s\n' "$1"; return; }
+  [[ $s == Paused ]] && paused=$1
+  while IFS= read -r l; do
+    IFS=$US read -r _ s _ <<<"$l"
+    [[ $s == Playing ]] && { printf '%s\n' "$l"; return; }
+    [[ -z $paused && $s == Paused ]] && paused=$l
+  done < <(timeout 2 playerctl --all-players metadata --format "$FMT")
+  printf '%s\n' "${paused:-$1}"
+}
+
+last='{"text":""}'; printf '%s\n' "$last"         # at once: hidden until a player shows
+# A player line holds \x1f separators (not tabs: read would collapse repeats and lose an empty
+# artist), an empty line means no player. When the player watcher stops, the loop ends and so
+# does this script: waybar starts it again.
+exec {in}< <(exec playerctl --follow metadata --format "$FMT" 2>/dev/null)
+follower=$!
+# and if this script goes first, take the watcher along
+# shellcheck disable=SC2090  # (follows from the SC2089 note in show: a false alarm)
+trap 'kill "$follower" 2>/dev/null' EXIT
+trap 'exit 0' TERM HUP INT                     # (bash skips the EXIT trap on a bare signal)
+
+player=""
+while IFS= read -r -u "$in" line; do
+  [[ -z $line || $line == *"$US"*"$US"*"$US"* ]] || continue   # (the rest of a title holding a line break)
+  line=$(pick "$line")
+  if [[ -z $line ]]; then
+    status="" artist="" title=""
+  else
+    IFS=$US read -r p status artist title url art <<<"$line"
+    # (a new track — its address or picture counts: an mpv song, then a video of the same name —
+    # is weighed again)
+    [[ "$p$US$title$US$url$US$art" == "${track:-}" ]] || { track="$p$US$title$US$url$US$art"; kind_of "$p" "$url" "$art"; }
+    [[ $p == "$player" ]] || { player=$p; printf '%s\n' "$p" >"$SHOWN"; }
+  fi
+  show
+done
+exit 0

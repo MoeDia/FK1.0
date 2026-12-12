@@ -1,0 +1,143 @@
+// ~/.config/waybar/config.jsonc — waybar 0.15. The bar he chose on 17 Nov 2026 (S172): the bar is a window —
+// its own box 8 px from the screen's top and sides, in its own small chunky face (style.css).
+//   left:   the three workspaces, a box each: the one you are on filled, one that holds windows a dot
+//           inside (a click: go there)
+//   centre: the date (click: the calendar) | the time to the second, AM/PM in the accent (click: the
+//           timer's menu) | the sky's sign and the degrees (click: the forecast)
+//   right:  only the arrow: quick settings. Before it, what runs, only while it runs: now playing · a
+//           timer · recording · the quiet bell or the sharing monitor · drives · downloads; the keyboard
+//           layout always while there are two (S185.2a; click: the next); and for two seconds when they
+//           change: memory (also while it is high; click: btop) · sound (click: the sound panel)
+// Network, Bluetooth, night light, theme… live in the quick-settings dropdown, so the bar stays quiet.
+// The launcher has no button: Super+Space. No tray: the desktop's own modules stand for what apps
+// would put there. Its style reloads by itself when style.css or the theme's waybar.css changes
+// ("reload_style_on_change": the stylesheet only). Never SIGUSR2: waybar 0.15's full reload
+// leaves children that never ran their command, unreaped, at every reload (ledger r27-found-1);
+// a change of modules takes a new bar (the next login).
+//
+// Every button that opens something toggles it — a click opens it, the same click again
+// closes it, another button's closes it and opens its own — and stays lit (its class "active")
+// while what it opened is on screen: each opener holds a marker with its pid and pokes its
+// button's module as it opens and as it closes (kawa-bar says which marker is whose). The
+// openers run apart from the bar (setsid -f): waybar waits for a click's command before it runs
+// that module's own again, so one that stayed (a menu open) would hold its button's light back.
+// A module that only answers its signal has no "interval" (waybar then never waits for its
+// clicks at all).
+// Signals (SIGRTMIN+N, kawa-dwlstatus --poke): 8 workspaces · 11 keyboard layout · 12 mode ·
+// 13 drives · 18 weather · 19 date and day · 21 downloads · 22 recording; the long-running
+// modules (time, memory, volume, the arrow) are woken through a fifo of their own instead.
+// Tooltips: only where the sign does not say it all, from the module's own JSON; every other
+// module has "tooltip": false.
+// A click runs only its command ("exec-on-event": false): the module's own runs on its signal
+// or interval alone — not again on every click, racing the opener (the light would flicker)
+// and setting its tooltip anew, which GTK then shows again under the pointer, behind the menu
+// the click opened. While lit a module's tooltip is empty (kawa-bar), so none shows over its
+// own menu.
+//
+// The words and signs are drawn in "Sumi Bar" (art/bar-face.txt); kawa-bar and the modules' own
+// scripts write them (icons.sh).
+{
+  "layer": "top",
+  "position": "top",
+  // its box: y 8 to 33 (26 rows: the border, 7 of air, the letters' 10, 7 of air, the border — style.css),
+  // x 8 to 1911. Its exclusive zone is the margin and the height, 34: the windows' 8 px gap (dwl's outergappx)
+  // begins there, so their tops are on y 42
+  "height": 26,
+  "margin-top": 8,
+  "margin-left": 8,
+  "margin-right": 8,
+  "spacing": 0,
+  "reload_style_on_change": true,
+
+  "modules-left": ["custom/tag1", "custom/tag2", "custom/tag3"],
+  "modules-center": ["group/when"],
+  "modules-right": ["group/status", "custom/menu"],
+  "group/status": { "orientation": "horizontal",
+                    "modules": ["custom/nowplaying", "custom/timer", "custom/record", "custom/mode", "custom/drives", "custom/downloads", "custom/kb", "custom/mem", "custom/volume"] },
+  "group/when":   { "orientation": "horizontal", "modules": ["custom/date", "custom/time", "custom/weather"] },
+
+  // workspaces: written by kawa-dwlstatus, which pokes only what changed — SIGRTMIN+8 workspaces,
+  // +11 keyboard layout; an empty text hides the module. Each monitor's
+  // bar shows that monitor's (dwl-bar/$WAYBAR_OUTPUT_NAME/, else the focused one's).
+  // Clicking one switches to it (kawa-tag presses its Super+1…3 through a virtual keyboard:
+  // dwl acts on the monitor under the pointer, the one whose bar was clicked).
+  "custom/tag1": { "exec": "{ IFS= read -r l <\"$XDG_RUNTIME_DIR/dwl-bar/${WAYBAR_OUTPUT_NAME:-.}/tag1.json\" || IFS= read -r l <\"$XDG_RUNTIME_DIR/dwl-bar/tag1.json\"; } 2>/dev/null && printf '%s\\n' \"$l\"", "return-type": "json", "signal": 8, "tooltip": false, "exec-on-event": false, "on-click": "kawa-tag 1" },
+  "custom/tag2": { "exec": "{ IFS= read -r l <\"$XDG_RUNTIME_DIR/dwl-bar/${WAYBAR_OUTPUT_NAME:-.}/tag2.json\" || IFS= read -r l <\"$XDG_RUNTIME_DIR/dwl-bar/tag2.json\"; } 2>/dev/null && printf '%s\\n' \"$l\"", "return-type": "json", "signal": 8, "tooltip": false, "exec-on-event": false, "on-click": "kawa-tag 2" },
+  "custom/tag3": { "exec": "{ IFS= read -r l <\"$XDG_RUNTIME_DIR/dwl-bar/${WAYBAR_OUTPUT_NAME:-.}/tag3.json\" || IFS= read -r l <\"$XDG_RUNTIME_DIR/dwl-bar/tag3.json\"; } 2>/dev/null && printf '%s\\n' \"$l\"", "return-type": "json", "signal": 8, "tooltip": false, "exec-on-event": false, "on-click": "kawa-tag 3" },
+  // keyboard layout (US / AR, switched with Alt+Shift); in the accent while it is not the first
+  "custom/kb":     { "exec": "{ IFS= read -r l <\"$XDG_RUNTIME_DIR/dwl-bar/kb.json\"; } 2>/dev/null && printf '%s\\n' \"$l\"",     "return-type": "json", "signal": 11, "tooltip": false,
+                     "exec-on-event": false, "on-click": "kawa-tag kb next" },
+
+  // what plays: one long-running script (see its header); restarted if it ever exits
+  "custom/nowplaying": {
+    "exec": "kawa-nowplaying", "return-type": "json", "restart-interval": 1, "tooltip": false,
+    "exec-on-event": false, "on-click": "kawa-nowplaying play-pause", "on-click-right": "kawa-nowplaying next", "on-click-middle": "kawa-nowplaying previous"
+  },
+
+  // what is held back: the quiet bell while "do not disturb" is on, the monitor while a screen
+  // is shared; nothing otherwise. Poked with SIGRTMIN+12 by kawa-quick (do not disturb, from
+  // quick settings or its own dropdown — this tile's click) and the screen-sharing portal
+  "custom/mode": { "exec": "kawa-bar mode", "return-type": "json", "signal": 12, "exec-on-event": false, "on-click": "setsid -f kawa-quick dnd" },
+
+  // the dot and the time gone by, in the accent, while the screen is recorded (Super+Shift+R);
+  // hidden otherwise. kawa-record pokes it each second while it records — nothing runs for it
+  // the rest of the time. Click: stop
+  "custom/record": { "exec": "kawa-record bar", "return-type": "json", "signal": 22, "tooltip": false,
+                     "exec-on-event": false, "on-click": "kawa-record stop" },
+
+  // the USB mark while a stick, disk or SD card is plugged in (lit while one is open, a count
+  // past one): click for the drives menu, open or eject. The session's watcher (kawa-drives
+  // watch) pokes it with SIGRTMIN+13 the moment udisks sees one come, open, close or go —
+  // a card put into a reader included; empty hides it
+  "custom/drives": { "exec": "kawa-bar drives -- kawa-drives bar", "return-type": "json", "signal": 13,
+                     "tooltip": false, "exec-on-event": false, "on-click": "setsid -f kawa-drives" },
+
+  // the download mark while anything downloads — a torrent, Firefox (kawa-downloads): its arrow
+  // dropping into the tray (6 frames, 8 a second), the percent of them all; click: what comes
+  // in and how far, a click on one opens where it lands. Long-running: asleep while nothing
+  // downloads, woken by its watcher's word and its menu's (kawa-dwlstatus: its fifo); empty
+  // hides it
+  "custom/downloads": { "exec": "kawa-downloads bar --follow", "return-type": "json", "restart-interval": 5,
+                        "tooltip": false, "exec-on-event": false, "on-click": "setsid -f kawa-downloads" },
+
+  // memory in use (kawa-mem: what programs hold, as btop counts it); click: btop, big
+  // enough for all its boxes — the graphics card's too (140 × 41 cells: 1420 × 922 px)
+  "custom/mem": { "exec": "kawa-mem", "return-type": "json", "restart-interval": 5,
+                  "exec-on-event": false, "on-click": "setsid -f kawa-term --float --once btop btop 140x41 -- btop" },
+
+  // the volume (kawa-volume bar, long-running on PipeWire's own events): the speaker's waves
+  // show the level — none at 0, one up to 25 %, two to 50, three to 75, four above — and the
+  // number beside it, its % quiet; muted: the speaker crossed out. Click: the sound panel ·
+  // right-click: mute · scroll: ±2 % (kawa-volume, as Super+scroll: up unmutes and stops at
+  // 100 %, the level shown)
+  "custom/volume": { "exec": "kawa-volume bar", "return-type": "json", "restart-interval": 5,
+                     "exec-on-event": false, "on-click": "kawa-quick sound", "on-click-right": "kawa-volume mute",
+                     "on-scroll-up": "kawa-volume up 2", "on-scroll-down": "kawa-volume down 2" },
+
+  // (no brightness tile: the monitor's brightness lives in quick settings alone — S87)
+
+  // the weather: the sky's icon and the temperature (the city and the words in the tooltip);
+  // click: the forecast for the days ahead, a dropdown
+  // (left-aligned in its room, the date right-aligned in its own: the two as wide, the clock between them
+  // on the screen's middle — style.css)
+  "custom/weather": { "exec": "kawa-bar weather -- kawa-weather --bar", "return-type": "json", "interval": 600, "signal": 18, "align": 0,
+                      "exec-on-event": false, "on-click": "setsid -f kawa-weather --menu" },
+
+  // the date ("Thu 06 Nov", ten characters always, in English whatever the system language) — one click, the calendar;
+  // a hairline on, the time to the second, AM/PM in the accent — its click, the timer's
+  // menu. The time is one long-running script that sleeps between seconds; the timer's state
+  // outlives the bar
+  "custom/date": { "exec": "kawa-bar date", "return-type": "json", "interval": 60, "signal": 19, "tooltip": false, "align": 1,
+                   "exec-on-event": false, "on-click": "setsid -f kawa-calendar" },
+  "custom/time": { "exec": "kawa-timer bar", "return-type": "json", "restart-interval": 5, "tooltip": false,
+                   "exec-on-event": false, "on-click": "setsid -f kawa-timer" },
+  // the timer or stopwatch running, a cell of its own on the right (kawa-timer bar timer):
+  // the hourglass and the time left (in the accent) or gone by (the words' ink); hidden otherwise
+  "custom/timer": { "exec": "kawa-timer bar timer", "return-type": "json", "restart-interval": 5, "tooltip": false,
+                    "exec-on-event": false, "on-click": "setsid -f kawa-timer" },
+
+  // the arrow at the right end: quick settings' button (kawa-panel), in the accent, lit while they are
+  // open (kawa-bar menu runs on, asleep until woken through its fifo)
+  "custom/menu": { "exec": "kawa-bar menu", "return-type": "json", "restart-interval": 5, "tooltip": false,
+                   "exec-on-event": false, "on-click": "kawa-quick" }
+}

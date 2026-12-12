@@ -1,0 +1,22 @@
+# NAME<TAB>installed probe (prints the version)<TAB>upstream page<TAB>regex for the newest version there
+# A lesson says "software: NAME VERSION" (docs/lesson-standard.md); tools/lesson-versions.py checks it.
+# probe "-" means no installed program: a living standard or this desktop's own round.
+bash	bash --version | sed -n 's/.*version \([0-9]*\.[0-9]*\).*/\1/p;q'	https://ftp.gnu.org/gnu/bash/	bash-(\d+\.\d+)(?:\.\d+)?\.tar\.gz
+python	python3 -V | sed 's/Python \([0-9]*\.[0-9]*\).*/\1/'	https://www.python.org/downloads/	Download Python (\d+\.\d+)\.\d+
+git	git --version | sed 's/git version \([0-9]*\.[0-9]*\).*/\1/'	https://github.com/git/git/tags	/tag/v(\d+\.\d+)\.\d+"
+gcc	gcc -dumpfullversion | sed 's/^\([0-9]*\.[0-9]*\).*/\1/'	https://gcc.gnu.org/	">GCC (\d+\.\d+)</a> released
+rust	rustc -V | sed 's/rustc \([0-9]*\.[0-9]*\).*/\1/'	https://www.rust-lang.org/	Version (\d+\.\d+)\.\d+
+nvim	nvim --version | sed -n 's/^NVIM v\([0-9]*\.[0-9]*\).*/\1/p;q'	https://github.com/neovim/neovim/releases/latest	/tag/v(\d+\.\d+)
+restic	restic version | sed 's/restic \([0-9]*\.[0-9]*\).*/\1/'	https://github.com/restic/restic/releases/latest	/tag/v(\d+\.\d+)
+firefox	firefox --version | sed 's/Mozilla Firefox \([0-9]*\.[0-9]*\).*/\1/'	https://product-details.mozilla.org/1.0/firefox_versions.json	"LATEST_FIREFOX_VERSION": "(\d+\.\d+)
+postgresql	-	https://www.postgresql.org/docs/current/index.html	PostgreSQL: Documentation: (\d+):
+pytest	-	https://github.com/pytest-dev/pytest/releases/latest	/tag/(\d+\.\d+)
+web	-	-	-
+fedokawaii	-	-	-
+snapper	snapper --version | sed -n 's/^snapper \([0-9]*\.[0-9]*\).*/\1/p'	https://github.com/openSUSE/snapper/tags	/tag/v(\d+\.\d+)
+strace	strace -V | sed -n 's/^strace -- version \([0-9]*\.[0-9]*\).*/\1/p'	https://github.com/strace/strace/releases/latest	/tag/v(\d+\.\d+)
+lua	-	https://www.lua.org/download.html	lua-(\d+\.\d+)\.\d+\.tar\.gz
+ratatui	-	https://github.com/ratatui/ratatui/releases/latest	/tag/ratatui-v(\d+\.\d+)
+textual	-	https://github.com/Textualize/textual/releases/latest	/tag/v(\d+\.\d+)
+claude	claude --version | sed -n "s/^\([0-9]*\.[0-9]*\).*/\1/p"	https://code.claude.com/docs/en/overview	-
+herdr	herdr --version | sed -n "s/^herdr \([0-9]*\.[0-9]*\).*/\1/p"	https://github.com/herdrdev/herdr/tags	-

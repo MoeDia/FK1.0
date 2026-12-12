@@ -1,0 +1,1130 @@
+#!/usr/bin/env bash
+# /usr/local/bin/fedokawaii — the system's own control: how it stands, and all its upkeep.
+#
+#   fedokawaii             the same as status. Super+U's short menu (kawa-system) opens two
+#                          of its jobs, update and the snapshots, each in a window that
+#                          stays open until it ends
+#   fedokawaii status      how it stands, as text — instant, from what is known
+#   fedokawaii update      the season's update: packages, the desktop's own tools, checks
+#   fedokawaii pull        fedokawaii itself from GitHub: your clone (~/dojo/fedokawaii)
+#                          brought to GitHub's newest, then the update from it, and repair if
+#                          anything is left (the repository is public: no sign-in, no token)
+#   fedokawaii upgrade     the update, then the move to the next Fedora (the update's second press)
+#   fedokawaii upgrade --now   the same, without waiting for it to settle
+#   fedokawaii verify      prove everything is installed right (changes nothing)
+#   fedokawaii repair      find what broke and put it right (offline too, as far as it can)
+#   fedokawaii theme       every config back as the toolkit has it (dwl rebuilt if needed)
+#   fedokawaii drift       the configs that differ from the toolkit's (changes nothing)
+#   fedokawaii snapshots   the system's snapshots, newest last
+#   fedokawaii file        a file back from a snapshot
+#   fedokawaii restore     your files back from the backup drive
+#   fedokawaii drive       the backup drive: which, and its space
+#   fedokawaii carry       everything to take along before a wipe (kawa-carry pack)
+#   fedokawaii stick       this desktop's installer on a USB stick
+#   fedokawaii bring       what carry packed, back on the new system
+#   fedokawaii backup      your files to the backup drive, now (kawa-backup; chapter 37)
+#   fedokawaii log         the last run's log
+#   fedokawaii inventory   every app: version, where it comes from, what updates it (kawa-inventory)
+#   fedokawaii settings    fedokawaii.conf (keyboard, refresh rate, city…), applied by update
+#   fedokawaii remind [every DAYS | wait DAYS | on | off | check]
+#                          the reminder of the update season (default: every 90 days) — and
+#                          of a backup older than BACKUP_REMIND_DAYS (fedokawaii.conf)
+#   fedokawaii learn       the lessons: their window (kawa-learn); on a text console, the next as text
+#   fedokawaii freesync    whether FreeSync works, now: a line a screen, from the card itself
+#   fedokawaii report [--quick | --perf]   the health report: ~/fedokawaii-report.txt, one
+#                          file to hand on (--perf: every interaction timed, again and again)
+#   fedokawaii selftest [--sandbox]   the installer checked here, changing nothing: the
+#                          settings, the scripts, setup's records, the last run's log, packages a
+#                          second run would change, configs (--sandbox: its torture suite too, in a
+#                          fake machine of its own, from your clone's tests)
+#   fedokawaii trial       the package steps for real in a throw-away Fedora container, attacked
+#                          (a kill mid-install, a 404 mirror, stale metadata, a held rpm lock,
+#                          refused downloads): ~/fedokawaii-trial.txt, one file to send (podman)
+#
+# Changing the desktop itself (handbook, chapter 42) — in your working copy, never the toolkit:
+#   fedokawaii copy        make it, once: ~/dojo/fedokawaii — the clone pull keeps current
+#   fedokawaii keep FILE…  a config you changed in place (~/.config/…), copied into the copy
+#   fedokawaii diff        what the copy would change in the toolkit (changes nothing)
+#   fedokawaii apply       the copy checked, made the toolkit, applied (sudo)
+#   fedokawaii change      the same as a menu, part by part (Super+Shift+U)
+#   (another place for the copy: FEDOKAWAII_COPY=/path/to/it in your environment)
+#   fedokawaii help        this text
+#
+# Exit status: 0 done · 1 it could not (the lines above say why) · 2 misuse — and what a run
+# as root ended with: 3 it ran, and something still needs you (verify, repair, apply, drift),
+# 4 drift: in sync but for the boot menu and console, 130 stopped (Ctrl+C).
+#
+# What changes the system runs as root, through sudo (it asks for your password, here):
+# the toolkit root runs is the copy setup installed in /usr/local/lib/fedokawaii — root's,
+# so nothing running as you can change what root runs. This file is installed from it.
+# Only bash, coreutils, util-linux and sudo are needed; foot shows its windows.
+# Nothing here goes on the network by itself: the reminders read only what is known. The
+# one look outside — whether the next Fedora is out, one request to Fedora's own servers,
+# at most once a day — happens when you open the menu, and an update makes it too.
+set -u
+export LC_ALL=C.UTF-8
+TK=/usr/local/lib/fedokawaii
+HOME_SNAPS=/home/.snapshots                # /home's snapshots (snapper's "home"), readable by you
+STATE=/var/lib/fedokawaii                  # the toolkit's records (root writes, all read)
+CONF=${XDG_CONFIG_HOME:-$HOME/.config}/fedokawaii/upkeep.conf
+CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/fedokawaii
+NOTICE=$CACHE/reminded                     # the day the last reminder was shown
+BACKUP_REC=${XDG_STATE_HOME:-$HOME/.local/state}/fedokawaii/last-backup   # kawa-backup's record: "EPOCH<tab>…"
+BACKUP_TOLD=$CACHE/reminded-backup         # the day the last backup reminder was shown
+DAY=86400
+# the backup settings (none: no backups set up), from the toolkit's fedokawaii.conf as settings
+# saved it — they count at once — by lib/common.sh's parser (data, never run): their one place.
+# (No toolkit: none — what needs it says so, need_toolkit.)
+BACKUP_TARGET="" BACKUP_REMIND_DAYS=7
+if [[ -f $TK/fedokawaii.sh ]]; then
+  l=$(LOG_FILE=/dev/null; . "$TK/lib/common.sh" >/dev/null && read_conf "$TK/fedokawaii.conf" \
+      && printf '%s\037%s' "$BACKUP_TARGET" "$BACKUP_REMIND_DAYS")
+  IFS=$'\037' read -r BACKUP_TARGET BACKUP_REMIND_DAYS <<<"$l"
+  unset l
+fi
+[[ $BACKUP_REMIND_DAYS =~ ^[0-9]{1,3}$ ]] || BACKUP_REMIND_DAYS=7   # (fedokawaii.conf edited by hand into no number)
+
+# ── settings: how often, and how long to let a new Fedora settle ───────────────────────
+EVERY=90 WAIT=7 REMIND=yes
+load_conf() {
+  local k v
+  [[ -r $CONF ]] || return 0
+  # (a last line without its newline counts too: the file may have been edited by hand)
+  while IFS='=' read -r k v || [[ -n $k ]]; do
+    k=${k//[[:space:]]/}; v=${v%%#*}; v=${v//[!0-9a-z]/}
+    # (10#: "08" is eight, not octal; a number too long for that is no setting)
+    if [[ $v =~ ^[0-9]+$ ]]; then if ((${#v} <= 9)); then v=$((10#$v)); else v=""; fi; fi
+    case $k in
+      EVERY)  [[ $v =~ ^[0-9]+$ ]] && ((v >= 7 && v <= 365)) && EVERY=$v ;;
+      WAIT)   [[ $v =~ ^[0-9]+$ ]] && ((v <= 180)) && WAIT=$v ;;
+      REMIND) [[ $v == yes || $v == no ]] && REMIND=$v ;;
+    esac
+  done <"$CONF"
+}
+save_conf() {
+  mkdir -p "${CONF%/*}" && printf '%s\n' \
+    "# ~/.config/fedokawaii/upkeep.conf — the update season (fedokawaii remind)" \
+    "EVERY=$EVERY     # days between updates: a reminder once they have passed (7–365)" \
+    "WAIT=$WAIT       # days a new Fedora release settles before the move to it is offered (0–180)" \
+    "REMIND=$REMIND   # yes | no" >"$CONF.$$" && mv -f "$CONF.$$" "$CONF"
+}
+load_conf
+
+# ── what is known ───────────────────────────────────────────────────────────────────────
+now=$(date +%s)
+OS_RELEASE=${FEDOKAWAII_OS_RELEASE:-/etc/os-release}
+osr() {   # osr KEY → its value in os-release ("" if none)
+  # shellcheck source=/dev/null
+  (. "$OS_RELEASE" 2>/dev/null; printf '%s' "${!1:-}")
+}
+ver() {   # the Fedora release, a whole number (0 if it cannot be read)
+  local v; v=$(osr VERSION_ID); v=${v%%.*}
+  if [[ $v =~ ^[0-9]+$ ]]; then printf '%s' "$v"; else printf 0; fi
+}
+day() { date -d "@$1" '+%-d %b %Y' 2>/dev/null; }                                # 3 Oct 2026
+ago() {   # ago EPOCH → today · yesterday · 12 days ago
+  local d=$(( (now - $1) / DAY ))
+  if ((d <= 0)); then echo today; elif ((d == 1)); then echo yesterday; else echo "$d days ago"; fi
+}
+inn() {   # inn EPOCH → now · tomorrow · in 12 days
+  local d=$(( ($1 - now + DAY - 1) / DAY ))
+  if ((d <= 0)); then echo now; elif ((d == 1)); then echo tomorrow; else echo "in $d days"; fi
+}
+epoch() { date -d "$1" +%s 2>/dev/null; }
+num() { [[ ${1:-} =~ ^[0-9]+$ ]]; }
+
+# the toolkit's records: one line each, written by root when it ran (all can read them)
+read_rec() { local f=$STATE/$1; [[ -r $f ]] && head -n1 "$f"; }
+last_update() { local l; l=$(read_rec last-update) || return 1; [[ $l =~ ^([0-9]+)\ ([a-z]+) ]] || return 1; echo "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"; }
+# cleared_since T — a verify after T found nothing to fix: what a run at T left is answered,
+# and no longer said (a note about the past that is no longer true is noise)
+cleared_since() { local vt vf; read -r vt _ vf _ < <(read_rec last-verify) && num "$vt" && num "$vf" && ((vt > $1 && vf == 0)); }
+busy() {   # a toolkit run (update, repair, …) holds its lock right now
+  [[ -r $STATE/lock ]] || return 1
+  ( exec 8<"$STATE/lock" && ! flock -n 8 ) 2>/dev/null
+}
+running_job() {   # → the menu's entry whose run holds the lock (setup.sh writes its mode there
+  # once it holds it), empty for a run that names none; status 1: nothing runs
+  busy || return 1
+  local j=""; read -r j <"$STATE/lock" 2>/dev/null
+  case $j in update|after-dnf|upgrade|after-upgrade) echo update ;; repair) echo repair ;; *) echo "" ;; esac
+}
+running_words() {   # running_words JOB → what runs, as the status says it
+  case $1 in update) echo 'an update' ;; repair) echo 'a repair' ;; *) echo 'an update or a repair' ;; esac
+}
+
+# Fedora's releases. Yours: its end of support is in os-release (SUPPORT_END, kept current
+# by Fedora's own updates). The next: out once its release tree is published — the day
+# that tree was made is its release day, as an update, an upgrade or this menu last found
+# it. Neither known: Fedora's rhythm — a release every six months (Fedora 40 on 23 Apr
+# 2024), each supported until four weeks after the one two later. Marked "about" then.
+est_release() { echo $(( $(epoch 2024-04-23) + ($1 - 40) * 15778800 )); }       # 182.6 days
+eol_of() {   # eol_of N → "EOL exact|about" (exact only for the release running)
+  local e
+  if (($1 == $(ver))); then
+    e=$(osr SUPPORT_END)     # (YYYY-MM-DD; an empty one would read as today)
+    [[ $e =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && e=$(epoch "$e") && num "$e" && { echo "$e exact"; return; }
+  fi
+  echo "$(( $(est_release $(($1 + 2))) + 28 * DAY )) about"
+}
+out_since() {   # out_since N → the release day of Fedora N, if it is known to be out
+  local f r
+  for f in "$STATE/release-$1" "$CACHE/release-$1"; do
+    r=$(head -n1 "$f" 2>/dev/null) && num "$r" && { echo "$r"; return 0; }
+  done
+  (($1 <= $(ver))) && { est_release "$1"; return 0; }
+  return 1
+}
+release_check() {   # whether the next Fedora is out: Fedora's own release tree, once a day
+  local n=$(( $(ver) + 1 )) h lm url
+  [[ -s $STATE/release-$n || -s $CACHE/release-$n ]] && return 0
+  [[ -e $CACHE/checked && $(( now - $(stat -c %Y "$CACHE/checked") )) -lt $DAY ]] && return 0
+  command -v curl >/dev/null || return 1
+  mkdir -p "$CACHE" && : >"$CACHE/checked"
+  url="https://dl.fedoraproject.org/pub/fedora/linux/releases/$n/Everything/x86_64/os/repodata/repomd.xml"
+  h=$(curl -fsSI --proto '=https' --max-time 10 "$url" 2>/dev/null) || return 0   # (not out yet, or offline)
+  lm=$(sed -n 's/^[Ll]ast-[Mm]odified: *//p' <<<"$h" | tr -d '\r')
+  lm=$(epoch "$lm") && lm=$((lm + 7 * DAY)) || lm=$now   # (the final compose: a week before the day)
+  ((lm <= now)) || lm=$now
+  printf '%s\n' "$lm" >"$CACHE/release-$n.$$" && mv -f "$CACHE/release-$n.$$" "$CACHE/release-$n"
+}
+
+# the state, as KEY<US>VALUE lines (US: the unit separator, \037; a key left empty continues
+# the line above), each from records alone. The keys are at most 8 characters and every
+# value at most 35: a line of the menu's pane is 44.
+gb() { numfmt --to=si --round=nearest "$1" 2>/dev/null | sed 's/\([kKMGTP]\)$/ \1B/'; }   # 641 GB
+v_support() {   # how long your release is supported
+  local e how
+  read -r e how < <(eol_of "$(ver)")
+  if ((e < now)); then printf 'ended %s — move on' "$(day "$e")"
+  elif [[ $how == about ]]; then printf 'until about %s' "$(date -d "@$e" '+%b %Y')"
+  else printf 'until %s · %s' "$(day "$e")" "$(inn "$e")"; fi
+}
+next_state() {   # → "soon|unknown|settling|ready NEXT RELEASED READY-FROM"
+  local n=$(( $(ver) + 1 )) r
+  if r=$(out_since "$n"); then
+    if ((now < r + WAIT * DAY)); then echo "settling $n $r $(( r + WAIT * DAY ))"
+    else echo "ready $n $r $(( r + WAIT * DAY ))"; fi
+  else
+    r=$(est_release "$n")
+    if ((r > now)); then echo "soon $n $r $(( r + WAIT * DAY ))"; else echo "unknown $n $r $(( r + WAIT * DAY ))"; fi
+  fi
+}
+v_next() {
+  local st n r from
+  read -r st n r from < <(next_state)
+  case $st in
+    soon)     printf 'Fedora %s · due about %s' "$n" "$(date -d "@$r" '+%b %Y')" ;;
+    unknown)  printf 'Fedora %s · may be out by now' "$n" ;;
+    settling) printf 'Fedora %s · offered %s' "$n" "$(inn "$from")" ;;
+    ready)    # (what the update knows of it: lib/update/move.sh's verdicts, in the update's own folder)
+              if [[ -s $STATE/update/move-red-$n ]] || [[ $(head -c3 "$STATE/update/preflight-$n" 2>/dev/null) == red ]]; then printf 'Fedora %s · waits: it failed a check' "$n"
+              elif [[ $(cat "$STATE/update/move-told" 2>/dev/null) == "$n" ]]; then printf 'Fedora %s · this press moves to it' "$n"
+              elif [[ -s $STATE/update/preflight-$n ]]; then printf 'Fedora %s · green in the test VM' "$n"
+              else printf 'Fedora %s · the next press tries it' "$n"; fi ;;
+  esac
+}
+last_done() {   # the last update that reached its end — a run that stopped (a power cut, a
+                # failure) is no update: until it ends, the one before stays the last
+  local t res
+  t=$(read_rec last-update-done) || t=""
+  num "$t" && { echo "$t"; return 0; }
+  read -r t res < <(last_update) && [[ $res != stopped ]] && { echo "$t"; return 0; }
+  return 1
+}
+last_backup() {   # the epoch of the last backup that ended (1: none yet, or no time — as kawa-backup's last)
+  local t="" _
+  IFS=$'\t' read -r t _ 2>/dev/null <"$BACKUP_REC" || [[ -n $t ]] || return 1
+  [[ $t =~ ^[0-9]{1,12}$ ]] && ((10#$t <= now + DAY)) && { echo $((10#$t)); return 0; }
+  return 1
+}
+backup_late() {   # the last backup is older than BACKUP_REMIND_DAYS (or there is none); 0 days: never late
+  local t
+  ((BACKUP_REMIND_DAYS > 0)) || return 1
+  t=$(last_backup) || return 0
+  ((now - t >= BACKUP_REMIND_DAYS * DAY))
+}
+due_at() {   # the next update: EVERY days after the last one, or after setup
+  local t
+  t=$(last_done) || t=$(stat -c %Y "$STATE/phase" 2>/dev/null) || t=$now
+  ((t <= now)) || t=$now      # (a record written while the clock ran ahead never puts the season off)
+  echo $(( t + EVERY * DAY ))
+}
+status_kv() {
+  local t res from to d e l p f w run new free size n k
+  # what only you can do (kawa-foryou), first
+  while IFS= read -r t; do printf 'for you\037%s\n' "$t"; done < <(kawa-foryou list 2>/dev/null)
+  run=$(running_job) && printf 'running\037%s, now\n' "$(running_words "$run")"
+  if (($(ver))); then
+    printf 'release\037Fedora %s\n' "$(ver)"
+    printf 'support\037%s\n' "$(v_support)"
+    printf 'next\037%s\n' "$(v_next)"
+  else printf 'release\037%s\n' 'unknown: /etc/os-release unreadable'; fi
+  # the last move between releases, for the two months after it
+  if read -r t from to res < <(read_rec update/last-upgrade) && num "$t" && ((now - t < 60 * DAY)); then
+    case $res in
+      failed) printf 'moved\037to Fedora %s failed · %s\n' "$to" "$(day "$t")" ;;
+      ok)     printf 'moved\037Fedora %s → %s · %s\n' "$from" "$to" "$(day "$t")" ;;
+      *)      printf 'moved\037%s → %s · %s · repair\n' "$from" "$to" "$(day "$t")" ;;
+    esac
+  fi
+  if t=$(last_done); then printf 'updated\037%s · %s\n' "$(day "$t")" "$(ago "$t")"
+  else printf 'updated\037none since setup\n'; fi
+  # the last run's own outcome (lib/update/update.sh u_report: TIME OUTCOME, its line) and what the
+  # updates hold back; one undone said as that, not as a stop
+  n=$(held_count)   # (families, as the held row counts them)
+  read -r e p 2>/dev/null <"$STATE/update/report" && num "$e" || p=""
+  if read -r t res < <(last_update); then
+    d=$(date -d "@$t" '+%-d %b' 2>/dev/null)
+    case $res in
+      ok)      ;;
+      partial) printf '\037some parts left for the next one\n' ;;
+      checks)  cleared_since "$t" || printf '\037verify found problems: repair\n' ;;
+      *)       case $p in
+                 restored) printf '\037tried %s · undone at restart\n' "$d" ;;
+                 offered)  printf '\037tried %s · snapshot %s undoes it\n' "$d" "$(cat "$STATE/update/snap" 2>/dev/null || echo '?')" ;;
+                 *)        printf '\037tried %s, stopped: see the log\n' "$d" ;;
+               esac ;;
+    esac
+  fi
+  l=$(sed -n 2p "$STATE/update/report" 2>/dev/null) || l=""
+  # (kept, its desktop items red before it not judged: lib/update/update.sh u_report's fixed form — a line of its own)
+  k=""; [[ $l == *" · desktop red before: not judged"* ]] && k=$'\037desktop red before: not judged\n'
+  l=${l#updated · }; l=${l%% · desktop red before: not judged}; l=${l%% · held: *}
+  case $p in
+    ok)      printf '\037%s%s\n%s' "$l" "$( ((n)) && echo " · $n held")" "$k" ;;
+    current) printf '\037nothing new%s\n' "$( ((n)) && echo " · $n held")" ;;
+    held)    printf '\037nothing new · %s held\n' "$n" ;;
+  esac
+  d=$(due_at)
+  if ((d <= now)); then printf 'due\037now · every %d days\n' "$EVERY"
+  else printf 'due\037%s · %s\n' "$(day "$d")" "$(inn "$d")"; fi
+  if l=$(read_rec last-verify); then
+    read -r t p f w <<<"$l"
+    if num "$t" && num "$f" && ((f == 0)); then
+      if num "${w:-}" && ((w)); then printf 'verified\037passed, %s warning%s · %s\n' "$w" "$( ((w == 1)) || echo s)" "$(ago "$t")"
+      else printf 'verified\037%s checks passed · %s\n' "$p" "$(ago "$t")"; fi
+    elif num "$t" && num "$f"; then printf 'verified\037%s to fix · %s (repair)\n' "$f" "$(ago "$t")"; fi
+  else printf 'verified\037not yet\n'; fi
+  # the checks after a dnf transaction of yours (the guard's unit, lib/guard.sh): only when
+  # one waits or the last left something
+  if [[ -e $STATE/after-dnf ]]; then printf 'dnf\037checks after it waiting\n'
+  elif read -r t res < <(read_rec last-after-dnf) && num "$t" && [[ $res != ok ]] && ! cleared_since "$t"; then
+    printf 'dnf\037%s left something · repair\n' "$(ago "$t")"
+  fi
+  run=$(uname -r); new=$(rpm -q --last kernel-core 2>/dev/null | head -n1); new=${new%% *}; new=${new#kernel-core-}
+  if [[ -n $new && $new != "$run" ]]; then printf 'kernel\037%s · restart for it\n' "${new%.x86_64}"
+  else printf 'kernel\037%s\n' "$run"; fi
+  # the last backup to another disk (kawa-backup): its day — none yet, or none set up, in red
+  if [[ -z $BACKUP_TARGET ]]; then printf 'backup\037no drive · quick settings → backup\n'
+  elif t=$(last_backup); then printf 'backup\037%s · %s\n' "$(day "$t")" "$(ago "$t")"
+  else printf 'backup\037none yet · quick settings → backup\n'; fi
+  if read -r size free < <(df -B1 --output=size,avail / 2>/dev/null | tail -n1) && num "$free" && num "$size"; then
+    if ((free < 20 * 1000 ** 3)); then printf 'disk\037%s free of %s · low\n' "$(gb "$free")" "$(gb "$size")"
+    else printf 'disk\037%s free of %s\n' "$(gb "$free")" "$(gb "$size")"; fi
+  fi
+  # left for you to look at, never changed by itself
+  if [[ -s $STATE/unavailable ]]; then
+    # (whole names while they fit — with its key's column 44 at most — then how many more;
+    # never a name cut, never an ellipsis)
+    local names=() k out="" more
+    read -r -a names < <(tr '\n' ' ' <"$STATE/unavailable")
+    for k in "${!names[@]}"; do
+      more=" +$(( ${#names[@]} - k ))"
+      if (( ${#out} + 1 + ${#names[k]} + (k + 1 < ${#names[@]} ? ${#more} : 0) > 34 )); then
+        out=${out:+$out$more}; break
+      fi
+      out=${out:+$out }${names[k]}
+    done
+    [[ -n $out ]] || { out="${#names[@]} package"; ((${#names[@]} > 1)) && out+=s; }
+    ((${#names[@]})) && printf 'retired\037%s\n' "$out"
+  fi
+  n=$(grep -c . "$STATE/rpmnew" 2>/dev/null) && ((n)) && printf 'compare\037%d config file%s after the move\n' "$n" "$( ((n == 1)) || echo s)"
+  return 0
+}
+status() {   # the status as text: the keys in a column of their own, two columns clear of the
+  local k v   # longest (verified), as the menu's pane sets them
+  status_kv | while IFS=$'\037' read -r k v; do printf '%-10s%s\n' "$k" "$v"; done
+  [[ -s $STATE/rpmnew ]] && printf '%-10s%s\n' '' "(the list: $STATE/rpmnew)"
+  return 0
+}
+status_rows() {   # the facts as the menu's pane has them (a terminal on the desktop): under the
+  local k v       # heading's name (job_head: column 3, §7 facts), the keys muted
+  if on_console || [[ ! -t 1 ]]; then status | sed 's/^/  /'; return 0; fi
+  status_kv | while IFS=$'\037' read -r k v; do printf '     %s%-8s%s  %s\n' "$INK_MUTED" "$k" "$INK_OFF" "$v"; done
+  [[ -s $STATE/rpmnew ]] && printf '     %-8s  %s\n' '' "(the list: $STATE/rpmnew)"
+  return 0
+}
+
+# ── running what changes the system: root, through sudo, from the toolkit ──────────────
+need_toolkit() {
+  [[ -f $TK/fedokawaii.sh ]] && return 0
+  # (an update cut off between the toolkit's two renames: the old copy, whole, goes back)
+  if [[ ! -e $TK && -f $TK.old/fedokawaii.sh ]] && root mv -T -- "$TK.old" "$TK"; then
+    echo "  the toolkit was put back from $TK.old (an update had been cut off as it replaced it)" >&2; return 0
+  fi
+  echo "the toolkit is missing: $TK — run setup from your copy of the repository" >&2; return 1
+}
+root() {   # root CMD… — CMD as root, through sudo; a refusal is said as what it is
+  # (asked first, on its own: a wrong password or a user who is no administrator is then
+  # told apart from the command's own failure)
+  sudo -v -p "  your password (sudo, as %u): " || { echo "  this needs root: sudo refused (a wrong password, or not an administrator)" >&2; return 1; }
+  sudo "$@"
+}
+held() {   # a run that takes root's lock (update, upgrade, repair, apply) while one goes on:
+  # said at once — no password asked, no wait for the lock
+  local j; j=$(running_job) || return 1
+  echo "  $(running_words "$j") is running now — wait for it to finish (fedokawaii status)" >&2
+}
+as_root() {
+  need_toolkit || return 1
+  # (the update runs as a unit of the system's own: a press while it goes on follows it — no
+  # password, nothing started twice)
+  if [[ $1 == update ]] && systemctl is-active --quiet fedokawaii-update.service; then follow_update; return; fi
+  case $1 in update|upgrade|repair) ! held || return 1 ;; esac
+  unapplied "$1"
+  root bash "$TK/fedokawaii.sh" "$@"
+}
+follow_update() {   # the running update's output (fedokawaii.sh update_unit), so far and as it comes,
+  # until it ends → its exit status
+  local pid rc
+  pid=$(systemctl show -p MainPID --value fedokawaii-update.service 2>/dev/null) || pid=0
+  if [[ $pid =~ ^[1-9][0-9]*$ ]]; then tail -n +1 -f --pid="$pid" "$STATE/update/run.log"; else cat -- "$STATE/update/run.log" 2>/dev/null; fi
+  rc=$(systemctl show -p ExecMainStatus --value fedokawaii-update.service 2>/dev/null) || rc=""
+  return "${rc:-0}"
+}
+# unapplied ACTION — an update or a repair runs the toolkit as it is: changes waiting in your
+# working copy are not part of it (they go in through apply), and a run that put back what
+# they change would look like their undoing. Said before it starts, never acted on
+unapplied() {
+  [[ $1 == @(update|repair) && -f $COPY/setup.sh && -f $COPY/fedokawaii.sh ]] || return 0
+  same_as_toolkit "$COPY" && return 0
+  echo "  (your working copy, ${COPY/#$HOME/\~}, differs from the toolkit: this $1 runs the toolkit as it is —"
+  echo "   fedokawaii diff shows the difference, fedokawaii apply makes the copy the toolkit)"
+}
+
+# ── your working copy: where the desktop is changed (handbook, chapter 42) ──────────────────────
+COPY=${FEDOKAWAII_COPY:-$HOME/dojo/fedokawaii}
+need_copy() { [[ -f $COPY/setup.sh && -f $COPY/fedokawaii.sh ]] || { echo "no working copy at $COPY — fedokawaii copy makes one" >&2; return 1; }; }
+copy_make() {   # the toolkit, copied once into a folder of yours, as a git repository
+  local n
+  need_toolkit || return 1
+  if [[ -e $COPY ]]; then
+    need_copy || { echo "  ($COPY is something else: move it, or set FEDOKAWAII_COPY)" >&2; return 1; }
+    n=$(git -C "$COPY" status --porcelain 2>/dev/null | wc -l)
+    if ! git -C "$COPY" rev-parse -q --verify HEAD >/dev/null 2>&1; then
+      echo "  your working copy: $COPY — nothing committed yet (lazygit there: commit it as it is)"
+    elif ((n)); then echo "  your working copy: $COPY — $n file(s) changed since its last commit"
+    else echo "  your working copy: $COPY"; fi
+    return 0
+  fi
+  # (git first: a copy without its history would pass for one later, and apply needs it)
+  command -v git >/dev/null || { echo "  git is missing — fedokawaii repair puts it back" >&2; return 1; }
+  mkdir -p -- "${COPY%/*}" && cp -r -- "$TK" "$COPY" && chmod -R u+w -- "$COPY" || return 1
+  git -C "$COPY" init -q -b main || { rm -rf -- "$COPY"; return 1; }
+  # the settings as the toolkit has them now: apply measures the copy's against these, so a
+  # setting you change later through the menu is never undone by this older copy
+  cp -- "$TK/fedokawaii.conf" "$COPY/.git/fedokawaii-conf-base" 2>/dev/null || true
+  if [[ -n $(git -C "$COPY" config user.name) && -n $(git -C "$COPY" config user.email) ]]; then
+    git -C "$COPY" add -A && git -C "$COPY" commit -q -m "fedokawaii as installed ($(date +%F))"
+  else
+    echo "  (git does not know your name yet — handbook §41.2: git config --global user.name …;"
+    echo "   then commit the copy as it is: lazygit in $COPY)"
+  fi
+  echo "  your working copy: $COPY — change it there (fedokawaii change), then: fedokawaii apply"
+}
+# conf_untouched — the copy's fedokawaii.conf is as it was when made or last applied: apply
+# then keeps the toolkit's settings (yours, from the menu), so it is no change of the copy's
+# (setup.sh's conf_base: the newer of the two records)
+conf_untouched() {
+  local a=$STATE/conf-from-copy.conf b=$COPY/.git/fedokawaii-conf-base
+  [[ -f $b && ! ( -f $a && $a -nt $b ) ]] || b=$a
+  [[ -f $b ]] && cmp -s -- "$COPY/fedokawaii.conf" "$b"
+}
+copy_diff() {   # what apply would change in the toolkit, in a pager
+  local out x=()
+  need_copy && need_toolkit || return 1
+  conf_untouched && x=(--exclude=fedokawaii.conf)
+  out=$(diff -ruN --exclude=.git "${x[@]}" --color=always -- "$TK" "$COPY" 2>/dev/null)
+  if [[ -z $out ]]; then echo "  the copy and the toolkit are the same — nothing to apply"; return 0; fi
+  less -R <<<"$out"
+}
+# keep FILE… — a config you changed in place, so the desktop keeps it: copied into the
+# working copy at the place it came from (configs/home/…, or bin/ for ~/.local/bin). What a
+# tool draws (colours, icons, pointers) or a setting fills in is not copied: its source is
+# named instead — the change belongs there.
+keep_file() {
+  local f abs rel src home unkept=0
+  need_copy || return 1
+  # (your home as the files resolve: it may itself be reached through a link)
+  home=$(realpath -e -- "$HOME" 2>/dev/null) || home=$HOME
+  for f; do
+    unkept=$((unkept + 1))                                 # (until it is kept, or found the same)
+    abs=$(realpath -e -- "$f" 2>/dev/null) || { echo "  $f: no such file" >&2; continue; }
+    [[ $abs == "$home"/* ]] || { echo "  $f: not in your home" >&2; continue; }
+    rel=${abs#"$home"/}
+    case $rel in
+      .config/fedokawaii/themes/*|.config/gtk-4.0/gtk.css|.local/share/themes/*|.config/nvim/lua/plugins/colorscheme.lua)
+        echo "  $f: drawn from the palettes — change tools/build-themes.py in the copy, then run it there (fedokawaii change → colours)" >&2; continue ;;
+      .config/fedokawaii/icons.sh|.local/share/fonts/SumiIcons*)
+        echo "  $f: drawn from art/icons.txt by tools/build-icons.py (fedokawaii change → icons)" >&2; continue ;;
+      .config/fedokawaii/env)
+        echo "  $f: written from fedokawaii.conf — change that (fedokawaii settings)" >&2; continue ;;
+      .local/bin/*) src=bin/${rel#.local/bin/} ;;
+      *) src=configs/home/$rel ;;
+    esac
+    [[ -f $COPY/$src ]] || { echo "  $f: not one of the toolkit's files — yours already: the theme never replaces it" >&2; continue; }
+    # (theme.sh's tokens only: @DEFAULT_AUDIO_SINK@ and the like are wpctl's own names)
+    if grep -qE '@(HOME|MONITOR_HZ|WEATHER_CITY|NIGHT_LIGHT|MPV_SCALING|ICON_CHEVRON_RIGHT|UID)@' -- "$COPY/$src"; then
+      echo "  $f: filled in from fedokawaii.conf when applied (@HOME@ and the like) — make the same change in $COPY/$src by hand" >&2; continue
+    fi
+    if cmp -s -- "$abs" "$COPY/$src"; then echo "  $src: already the same in the copy"; unkept=$((unkept - 1)); continue; fi
+    cp -- "$abs" "$COPY/$src" && echo "  kept: $src — fedokawaii apply makes it the desktop's" && unkept=$((unkept - 1))
+  done
+  ((unkept == 0))                                       # (1: something named was not kept — said above)
+}
+copy_apply() {   # the copy applied: ShellCheck's advice on the scripts you changed, then root's part
+  local f st sh=()
+  need_copy && need_toolkit || return 1
+  if command -v shellcheck >/dev/null; then
+    # the scripts you changed, and the ones you added (each file: lib/common.sh's tree_changes,
+    # apply's own list)
+    while IFS=$'\t' read -r st f; do
+      [[ $st != gone && -f $COPY/$f ]] || continue
+      if [[ $f == *.sh ]] || head -n1 -- "$COPY/$f" | grep -qE '^#!.*[/ ](ba)?sh( |$)'; then sh+=("$f"); fi
+    done < <(LOG_FILE=/dev/null; . "$TK/lib/common.sh" >/dev/null && tree_changes "$TK" "$COPY")
+    if ((${#sh[@]})) && ! (cd "$COPY" && shellcheck -x -S warning -- "${sh[@]}"); then
+      echo "  ↑ ShellCheck's notes on the scripts you changed (each SC number explained: shellcheck.net/wiki) — apply goes on"
+    fi
+  fi
+  ! held || return 1
+  root bash "$COPY/fedokawaii.sh" apply
+}
+
+# ── the clone: the toolkit's source, kept in one place, updated from GitHub ─────────────────
+# ~/dojo/fedokawaii (COPY) is a git clone of the project's public repository (ORIGIN,
+# github.com/MoeDia/FK1.0: no sign-in, no token). fedokawaii pull brings
+# it up to GitHub's newest, then runs the update from it (the clone becomes the toolkit) and,
+# when verify still finds something, repair — one run, root's part through sudo; what it did
+# is logged (PULL_LOG, and root's log) and said in a notice. The clone is also the working
+# copy every change of yours goes through (fedokawaii change · apply), so it is never removed.
+# git never asks for a password (GIT_TERMINAL_PROMPT=0) and uses no stored one (no credential
+# helper): a public repository needs none.
+ORIGIN=${FEDOKAWAII_ORIGIN:-https://github.com/MoeDia/FK1.0.git}
+SECRETS=${XDG_CONFIG_HOME:-$HOME/.config}/fedokawaii/secrets.sh
+PULL_LOG=${XDG_STATE_HOME:-$HOME/.local/state}/fedokawaii/pull.log
+PULL_REC=${XDG_STATE_HOME:-$HOME/.local/state}/fedokawaii/last-pull   # "EPOCH RESULT FROM TO"
+fgit() { GIT_TERMINAL_PROMPT=0 git -c credential.helper= -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 "$@"; }   # fgit ARG… — git as you, never asking, never stalled (under 1 kB/s for a minute: gives up)
+answers() {   # answers — GitHub answers for ORIGIN, else why said
+  fgit ls-remote --quiet --exit-code "$ORIGIN" HEAD >/dev/null 2>&1 && return 0
+  echo "  GitHub does not answer for $ORIGIN — is the network up?" >&2; return 1
+}
+# origin_public DIR — the clone's origin is ORIGIN, the public address: an address with a token
+# in it, or the private one of before, set to it; the token the private repository needed
+# dropped from secrets.sh (nothing reads it any more)
+origin_public() {
+  local d=$1 url t
+  url=$(git -C "$d" remote get-url origin 2>/dev/null) || return 0
+  if [[ $url != "$ORIGIN" ]]; then
+    git -C "$d" remote set-url origin "$ORIGIN" && echo "  ${d/#$HOME/\~}'s origin: $ORIGIN (public: no token)"
+  fi
+  if [[ -f $SECRETS ]] && grep -qE '^[[:space:]]*(export[[:space:]]+)?FEDOKAWAII_GITHUB_TOKEN=' "$SECRETS"; then
+    t=$(mktemp "${SECRETS%/*}/.secrets.XXXXXX") || return 1
+    grep -vE '^[[:space:]]*(export[[:space:]]+)?FEDOKAWAII_GITHUB_TOKEN=' "$SECRETS" >"$t"
+    chmod 600 "$t" && mv -f -- "$t" "$SECRETS" && echo "  the old GitHub token left ${SECRETS/#$HOME/\~} (the repository is public)"
+  fi
+  return 0
+}
+same_as_toolkit() {   # same_as_toolkit DIR — its files are the toolkit's (settings aside)
+  [[ -z $(diff -rq --exclude=.git --exclude=__pycache__ --exclude=fedokawaii.conf -- "$TK" "$1" 2>&1) ]]
+}
+pack_aside() {   # pack_aside DIR WHY — the whole folder kept, packed, before it is replaced
+  local p
+  p=${XDG_STATE_HOME:-$HOME/.local/state}/fedokawaii/clone-before-$(date +%Y%m%d-%H%M%S).tar.gz
+  mkdir -p "${p%/*}" && tar -czf "$p" -C "${1%/*}" -- "${1##*/}" \
+    && echo "  ${1/#$HOME/\~}: $2 — kept, packed, in ${p/#$HOME/\~}"
+}
+# has_origin DIR — a git clone that knows its origin: read from its .git/config itself, never by
+# asking git (which refuses a folder it does not trust, and would then pass for "no clone")
+has_origin() { [[ -f $1/.git/config && ! -L $1/.git ]] && grep -q '^\[remote "origin"\]' "$1/.git/config"; }
+# clone_ready — COPY is a clone of ORIGIN with its history: made when missing; one made by
+# fedokawaii copy (the toolkit's files, no origin) turned into one — packed first unless its
+# files are just the toolkit's and it has no commit of yours
+clone_ready() {
+  local why=""
+  command -v git >/dev/null || { echo "  git is missing — fedokawaii repair puts it back" >&2; return 1; }
+  if has_origin "$COPY"; then origin_public "$COPY"; return 0; fi
+  answers || return 1
+  if [[ ! -e $COPY ]]; then
+    mkdir -p -- "${COPY%/*}" && fgit clone --quiet "$ORIGIN" "$COPY" || { echo "  could not clone $ORIGIN" >&2; return 1; }
+    echo "  cloned: ${COPY/#$HOME/\~} — fedokawaii pull keeps it current"; return 0
+  fi
+  need_copy || { echo "  ($COPY is something else: move it, or set FEDOKAWAII_COPY)" >&2; return 1; }
+  if git -C "$COPY" rev-parse -q --verify HEAD >/dev/null 2>&1; then why="commits of yours, no GitHub"
+  elif ! same_as_toolkit "$COPY"; then why="files changed, never committed"; fi
+  if [[ -n $why ]]; then pack_aside "$COPY" "$why" || return 1; fi
+  git -C "$COPY" init -q 2>/dev/null; git -C "$COPY" remote remove origin 2>/dev/null
+  git -C "$COPY" remote add origin "$ORIGIN" && fgit -C "$COPY" fetch --quiet origin \
+    && git -C "$COPY" checkout -q -f -B main --track origin/main && git -C "$COPY" clean -q -fd \
+    || { echo "  could not turn ${COPY/#$HOME/\~} into a clone of $ORIGIN" >&2; return 1; }
+  rm -f -- "$COPY/.git/fedokawaii-conf-base"
+  echo "  ${COPY/#$HOME/\~} is now a clone of GitHub's repository"
+}
+# adopt DIR — setup's, update's or repair's last step (as you): the clone they were run from
+# becomes ~/dojo/fedokawaii, unless that is a clone already (0: moved; 1: left to setup)
+adopt() {
+  local d=$1
+  [[ $d != "$COPY" ]] && has_origin "$d" || return 1
+  has_origin "$COPY" && return 1
+  if [[ -e $COPY ]]; then
+    need_copy || return 1
+    if git -C "$COPY" rev-parse -q --verify HEAD >/dev/null 2>&1 || ! same_as_toolkit "$COPY"; then
+      pack_aside "$COPY" "your old working copy" || return 1
+    fi
+    rm -rf --one-file-system -- "$COPY" || return 1
+  fi
+  mkdir -p -- "${COPY%/*}" && mv -T -- "$d" "$COPY" || return 1
+  echo "  ${d/#$HOME/\~} moved to ${COPY/#$HOME/\~}: the one clone — fedokawaii pull (Super+Shift+U → update fedokawaii) updates it from GitHub"
+  origin_public "$COPY"
+  return 0
+}
+pull() {   # git pull, then the update from the clone, repair if verify still finds something
+  local from to rc=0 res=ok f
+  need_toolkit && ! held || return 1
+  mkdir -p -- "${PULL_LOG%/*}"
+  {
+    printf '── fedokawaii pull · %s\n' "$(date '+%F %T')"
+    clone_ready || exit 1
+    git -C "$COPY" status --porcelain --untracked-files=no 2>/dev/null | grep -qv ' fedokawaii.conf$' \
+      && echo "  (your changes in the clone are kept: GitHub's are added beside them)"
+    from=$(git -C "$COPY" rev-parse --short HEAD)
+    fgit -C "$COPY" fetch --quiet origin || { echo "  GitHub does not answer — is the network up?" >&2; exit 1; }
+    git -C "$COPY" merge --ff-only --quiet '@{u}' || { echo "  your commits and GitHub's went apart — lazygit in ${COPY/#$HOME/\~} (rebase), then pull again" >&2; exit 1; }
+    to=$(git -C "$COPY" rev-parse --short HEAD)
+    if [[ $from == "$to" ]]; then echo "  the clone is GitHub's newest already ($to)"
+    else echo "  $from → $to:"; git -C "$COPY" log --format='    %h %s' "$from..$to" | head -n 30; fi
+    root bash "$COPY/fedokawaii.sh" update || rc=$?
+    read -r _ _ f _ < <(read_rec last-verify)
+    if ((rc == 1)) || { num "${f:-}" && ((f > 0)); }; then
+      echo; echo "  the update left something to fix — repair follows"
+      rc=0; root bash "$TK/fedokawaii.sh" repair || rc=$?
+    fi
+    exit "$rc"
+  } 2>&1 | tee "$PULL_LOG"
+  rc=${PIPESTATUS[0]}
+  case $rc in 0) res=ok ;; 3) res=checks ;; *) res=failed ;; esac
+  printf '%s %s %s\n' "$(date +%s)" "$res" "$(git -C "$COPY" rev-parse --short HEAD 2>/dev/null)" >"$PULL_REC"
+  f=normal; ((rc == 0)) || f=critical
+  notify-send -a desktop -u "$f" -- "${ICON_KAKEJIKU:-·}  fedokawaii pull" \
+    "$(case $res in ok) echo "up to date with GitHub — every check passed" ;; checks) echo "updated; something still needs you — fedokawaii verify" ;;
+       *) echo "stopped — the log: ${PULL_LOG/#$HOME/\~}" ;; esac)" 2>/dev/null || true
+  return "$rc"
+}
+
+told_move() {   # the outcome of a move to a new Fedora, told once (at the first login after it)
+  local t from to res told
+  read -r t from to res < <(read_rec update/last-upgrade) || return 0
+  num "$t" || return 0
+  ((now - t < 60 * DAY)) || return 0               # (a lost cache never re-tells an old move)
+  told=$(cat "$CACHE/move-told" 2>/dev/null)
+  [[ $told == "$t" ]] && return 0
+  case $res in
+    failed) notify-send -a desktop -u critical -- "${ICON_RESTART:-·}  upkeep" "the move to Fedora $to did not complete — Fedora $from is as it was (fedokawaii log tells why)" ;;
+    ok)     notify-send -a desktop -- "${ICON_RESTART:-·}  upkeep" "Fedora $to is in place — the move finished" ;;
+    *)      notify-send -a desktop -- "${ICON_RESTART:-·}  upkeep" "Fedora $to is in place — some parts need a look: fedokawaii status" ;;
+  esac 2>/dev/null && { mkdir -p "$CACHE"; printf '%s\n' "$t" >"$CACHE/move-told"; }
+  return 0
+}
+eol_tier() { local d=$(( ($1 - now) / DAY )); if ((d < 7)); then echo 7; elif ((d < 30)); then echo 30; else echo 90; fi; }   # (told at 90, 30 and 7 days before the end: design §5 row 33)
+remind() {   # remind [check] — once a day at most: an update due, a release ready or ending
+  local d st n r from e how msg="" seen
+  # (one look at a time: the session's timer and the look at login may meet — one notice)
+  if [[ ${1:-} != check ]] && mkdir -p "$CACHE" 2>/dev/null && exec 7>>"$CACHE/remind.lock"; then
+    flock -n 7 || return 0
+  fi
+  [[ ${1:-} == check ]] || told_move
+  [[ $REMIND == yes || ${1:-} == check ]] || return 0
+  seen=$(cat "$NOTICE" 2>/dev/null)
+  if [[ ${1:-} == check || $seen != "$(date +%F)" ]]; then   # (the backup's reminder below keeps its own day)
+    d=$(due_at); read -r st n r from < <(next_state); read -r e how < <(eol_of "$(ver)")
+    if [[ $how == exact ]] && ((e < now + 90 * DAY)) && [[ $(eol_tier "$e") != "$(cat "$CACHE/eol-told" 2>/dev/null)" ]]; then
+      msg="Fedora $(ver)'s support ends $(day "$e") — press update (Super+U) to move to Fedora $n"
+      [[ ${1:-} == check ]] || { mkdir -p "$CACHE"; eol_tier "$e" >"$CACHE/eol-told"; }
+    elif [[ $st == ready ]]; then msg="Fedora $n has settled — press update (Super+U): it is tried in a test VM, then moved to"
+    elif ((d <= now)); then msg="the update season is here: $(( (now - d) / DAY + EVERY )) days since the last update (Super+U)"
+    fi
+    if [[ -n $msg ]]; then
+      if [[ ${1:-} == check ]]; then echo "$msg"
+      elif notify-send -a desktop -- "${ICON_DOWNLOAD:-·}  upkeep" "$msg" 2>/dev/null; then mkdir -p "$CACHE"; date +%F >"$NOTICE"; fi
+    elif [[ ${1:-} == check ]]; then echo "nothing due — the next update $(inn "$d") ($(day "$d"))"; fi
+  fi
+  remind_backup "${1:-}"
+  return 0
+}
+remind_backup() {   # remind_backup [check] — a notice of its own, once a day: no backup for BACKUP_REMIND_DAYS days
+  local t msg
+  [[ -n $BACKUP_TARGET ]] && backup_late || return 0
+  [[ $1 == check || $(cat "$BACKUP_TOLD" 2>/dev/null) != "$(date +%F)" ]] || return 0
+  if t=$(last_backup); then msg="the last backup was $(ago "$t") — plug in $BACKUP_TARGET, then quick settings → backup"
+  else msg="no backup yet — plug in $BACKUP_TARGET, then quick settings → backup"; fi
+  if [[ $1 == check ]]; then echo "$msg"
+  elif notify-send -a backup -- "${ICON_ARCHIVE:-·}  backup" "$msg" 2>/dev/null; then mkdir -p "$CACHE"; date +%F >"$BACKUP_TOLD"; fi
+  return 0
+}
+
+# ── the menu ────────────────────────────────────────────────────────────────────────────
+# a text console: no icon font, maybe no · — … either. The kernel's (TERM=linux), or Fedora
+# 45's kmscon, which marks the terminals it draws (TERM=kmscon, TERM_SESSION_TYPE=kms or fb)
+on_console() {
+  [[ ${TERM:-} == linux || ${TERM:-} == kmscon* || ${TERM_SESSION_TYPE:-} == kms || ${TERM_SESSION_TYPE:-} == fb ]]
+}
+if ! on_console && [[ -r $HOME/.config/fedokawaii/icons.sh ]]; then
+  # shellcheck source=/dev/null
+  . "$HOME/.config/fedokawaii/icons.sh"
+fi
+# the text screens' grammar (docs/design-system.md §7): headings, rows, footers and their inks
+if ! on_console && [[ -r $HOME/.config/fedokawaii/screen.sh ]]; then
+  # shellcheck source=/dev/null
+  . "$HOME/.config/fedokawaii/screen.sh"
+fi
+# what comes back from a snapshot or a backup: a folder of its own in ~/Restored, never over anything
+if [[ -r $HOME/.config/fedokawaii/files.sh ]]; then
+  # shellcheck source=/dev/null
+  . "$HOME/.config/fedokawaii/files.sh"
+fi
+icon_of() {   # icon_of ACTION → its icon (a job window's heading)
+  case $1 in
+    status) printf '%s' "${ICON_CPU:-·}" ;; verify) printf '%s' "${ICON_CHECK:-·}" ;; repair) printf '%s' "${ICON_KIT:-·}" ;;
+    drift) printf '%s' "${ICON_BRANCH:-·}" ;; change) printf '%s' "${ICON_CODE:-·}" ;;
+    theme) printf '%s' "${ICON_THEME:-·}" ;; settings) printf '%s' "${ICON_SLIDERS:-·}" ;; remind) printf '%s' "${ICON_BELL:-·}" ;;
+    log) printf '%s' "${ICON_NOTE:-·}" ;; inventory) printf '%s' "${ICON_PAGES:-·}" ;; update) printf '%s' "${ICON_DOWNLOAD:-·}" ;;
+    held) printf '%s' "${ICON_LOCK:-·}" ;; snapshots) printf '%s' "${ICON_UNDO:-·}" ;; file) printf '%s' "${ICON_FILE:-·}" ;;
+    backup) printf '%s' "${ICON_ARCHIVE:-·}" ;; restore) printf '%s' "${ICON_UNPACK:-·}" ;; drive|stick) printf '%s' "${ICON_USB:-·}" ;;
+    carry) printf '%s' "${ICON_TAKE_OUT:-·}" ;; bring) printf '%s' "${ICON_UNDO:-·}" ;; learn) printf '%s' "${ICON_BOOK:-·}" ;;
+    chess) printf '%s' "${ICON_KNIGHT:-·}" ;; typing) printf '%s' "${ICON_KEYBOARD:-·}" ;; keys) printf '%s' "${ICON_KEYCAP:-·}" ;;
+    *) printf '%s' "${ICON_KAKEJIKU:-·}" ;;
+  esac
+}
+# how far the lessons are: the file kawa-learn keeps — DAY<TAB>DAYS<TAB>NEXT<TAB>ITS MINUTES<TAB>MINUTES LEFT;
+# read, never a program started (the row is drawn at every look at the menu)
+LEARN_PLACE=${XDG_STATE_HOME:-$HOME/.local/state}/fedokawaii/learn.place
+learn_place() {
+  local d t _
+  IFS=$'\t' read -r d t _ 2>/dev/null <"$LEARN_PLACE" && num "$d" && num "$t" && printf 'day %s of %s' "$d" "$t"
+  return 0
+}
+# what the updates hold back: "NAME VERSION<TAB>WHY", a line a family (lib/common.sh's
+# hold_families — the update's report names them the same way)
+holds() {
+  [[ -s $STATE/update/holds ]] || return 0
+  (LOG_FILE=/dev/null; . "$TK/lib/common.sh" >/dev/null && hold_families "$STATE/update/holds")
+}
+held_count() { local n; n=$(holds | grep -c .) && ((n)) && echo "$n"; return 0; }
+
+edit_settings() {   # a copy edited, checked by the toolkit, and only then made the settings
+  local t rc ed=() a
+  need_toolkit || return 1
+  # the editor as you named it, options and all (VISUAL="code --wait")
+  read -ra ed <<<"${VISUAL:-${EDITOR:-nvim}}"
+  command -v "${ed[0]:-}" >/dev/null || { echo "  no editor: ${ed[0]:-(none)} — set VISUAL (or EDITOR) to one" >&2; return 1; }
+  t=$(mktemp "${XDG_RUNTIME_DIR:-/tmp}/fedokawaii.conf.XXXXXX") || return 1
+  cp -- "$TK/fedokawaii.conf" "$t"
+  while :; do
+    "${ed[@]}" "$t"
+    if cmp -s -- "$t" "$TK/fedokawaii.conf"; then echo "  unchanged"; rc=0; break; fi
+    root bash "$TK/fedokawaii.sh" conf "$t"; rc=$?
+    ((rc == 0)) && break
+    # (a slip need not cost the rest of the edit: it is still there, to put right)
+    printf '\n  edit it again? y/n '; read -rsn1 a </dev/tty || a=n; echo
+    [[ $a == [yY] ]] || { echo "  not saved — fedokawaii.conf is as it was"; break; }
+  done
+  rm -f -- "$t"
+  return "$rc"
+}
+BACK="goes back to the menu"   # (a job's own window: "closes this window")
+pause() {   # pause RC [ACTION] — the outcome as a row (its glyph: done, or needs you — one cell in,
+  # as a list's), then the key back to the menu at the heading's column, a blank line between them
+  local g=${ICON_CHECK:-·} t=finished K=${INK_MUTED:-} N=${INK_ACCENT_TEXT:-} O=${INK_OFF:-}
+  if (($1 == 0)); then :
+  elif [[ ${2:-} == @(verify|drift|repair|apply) && $1 == 3 ]] \
+       || [[ ${2:-} == drift && $1 == 4 ]]; then   # (3: it ran; things remain · drift 4: in sync but a part)
+    g=$N${ICON_BELL:-!}$O t="done · some things still need you: the lines above"
+  elif [[ ${2:-} == backup && $1 == 4 ]]; then     # (4: nothing to back up to, or none picked)
+    g=${ICON_BOX_OFF:-·} t="nothing done"
+  else g=$N${ICON_CROSS:-x}$O t="it ended with an error ($1): the lines above say why"; fi
+  [[ $g == "$N"* ]] || g=$K$g$O
+  printf '\n   %s  %s\n\n  %sany key %s%s ' "$g" "$t" "$K" "$BACK" "$O"
+  read -rsn1 _ </dev/tty || true
+}
+# job_head ACTION — a job's own heading at the top of its window (its icon, its name, the rule),
+# a blank line under it; none on a text console
+job_head() {
+  local w n=$1
+  on_console && return 0
+  w=$(screen_width) || return 0; w=$((w - 2))   # (set in by two columns, as every line of a job: screen_width is fzf's)
+  case $1 in remind) n=reminders ;; keys) n=keybindings ;; file) n="a file, back" ;; esac
+  printf '\n  %s\n\n' "$(screen_heading "$(icon_of "$1")" "$n" "$w")"
+}
+# the entries that run a job — dnf, a backup, an edit, or root's password asked: in Super+U's
+# popup they are handed to a window of their own (hand), which a click elsewhere, another
+# window or Super+U again never closes
+JOBS='update|verify|repair|theme|drift|snapshots|file|backup|restore|drive|carry|stick|bring|settings|log|inventory'
+hand() {   # hand ACTION — the job in a dialog window, on its own: the popup closes behind it
+  setsid -f "$0" --job "$1" >/dev/null 2>&1 </dev/null
+}
+job_window() {   # job_window ACTION — the dialog (one at a time), or a notice of why there is none
+  local rc
+  kawa-term --float --once system-job --dialog "system · $1" 100x27 -- "$0" --job-run "$1"; rc=$?
+  case $rc in
+    0) ;;
+    3) notify-send -a desktop -- "${ICON_KAKEJIKU:-·}  upkeep" "a job of the system menu is running in its window — it stays open until it ends" ;;
+    1) notify-send -a desktop -u critical -- "${ICON_KAKEJIKU:-·}  upkeep" "the terminal server is not running — fedokawaii repair puts it back" ;;
+    *) notify-send -a desktop -u critical -- "${ICON_KAKEJIKU:-·}  upkeep" "the job's window could not open (kawa-term --float: $rc) — fedokawaii repair puts it back" ;;
+  esac
+  return "$rc"
+}
+log_view() {   # root's log at its end — less as you: a pager run as root would give a root shell (!)
+  # (the password asked first, alone: it never fights less for the keys)
+  root true || return 1
+  root cat -- /var/log/fedokawaii.log | less +G
+}
+inventory_view() {   # the table, in less as you (-S: a row is never wrapped; q closes)
+  command -v kawa-inventory >/dev/null || { echo "  kawa-inventory is missing — fedokawaii repair puts it back" >&2; return 1; }
+  { kawa-inventory; printf '\n  what we changed or wrote\n\n'; kawa-inventory modified
+    printf '\n  the menus of our own\n\n'; kawa-inventory menus; } | sed 's/^/  /' | less -S
+}
+# early_ok — an update before its season runs only on a yes (S47.B2: nothing without your word);
+# one already running is followed, never asked about
+early_ok() {
+  local d c
+  systemctl is-active --quiet fedokawaii-update.service && return 0
+  d=$(due_at); ((d > now)) || return 0
+  printf '  the next update is due %s (%s) — update now anyway? y/n ' "$(inn "$d")" "$(day "$d")"
+  read -rsn1 c </dev/tty 2>/dev/null || c=n; echo
+  [[ $c == [yY] ]] && return 0
+  echo "  nothing changed"; return 1
+}
+# fw_offer — the device firmware fwupd found during the update (setup.sh s_hardware writes
+# STATE/fw-updates; it never flashes), applied by fwupdmgr only on a yes
+fw_offer() {
+  local c
+  [[ -s $STATE/fw-updates ]] && command -v fwupdmgr >/dev/null || return 0
+  printf '\n  firmware for this machine'\''s devices:\n'; sed 's/^/    /' -- "$STATE/fw-updates"
+  printf '  flash it now (it may restart the computer)? y/n '
+  read -rsn1 c </dev/tty 2>/dev/null || c=n; echo
+  [[ $c == [yY] ]] || { echo "  the firmware waits: the next update asks again"; return 0; }
+  root fwupdmgr update
+}
+run() {   # run ACTION — in the menu's window: the work, its outcome, a key back to the menu
+  local a=$1 rc=0
+  # (Super+U's popup: a job goes to a window of its own, and the menu ends — dwl would close
+  # the popup, and the job with it, at a click outside it)
+  if [[ ${FEDOKAWAII_POPUP:-} == yes && $a == @($JOBS) ]]; then hand "$a"; exit 0; fi
+  printf '\e[H\e[2J\e[3J'                       # (the screen cleared: no ncurses needed)
+  [[ $a == @($JOBS|status) ]] && job_head "$a"
+  case $a in
+    status)    status_rows; rc=0 ;;
+    update)    if early_ok; then as_root update; rc=$?; ((rc)) || fw_offer; fi ;;
+    verify)    as_root verify; rc=$? ;;
+    repair)    as_root repair; rc=$? ;;
+    snapshots) snapshots; rc=$? ;;
+    file)      file_back; rc=$? ;;
+    backup)    backup_now; rc=$? ;;
+    restore)   backup_back; rc=$? ;;
+    drive)     backup_drive; rc=$? ;;
+    carry)     kawa-carry pack; rc=$? ;;
+    stick)     kawa-stick; rc=$? ;;
+    bring)     kawa-carry back; rc=$? ;;
+    theme)     as_root theme; rc=$? ;;
+    drift)     as_root drift; rc=$? ;;
+    settings)  edit_settings; rc=$? ;;
+    remind)    case $REMIND:$EVERY in yes:90) EVERY=30 ;; yes:30) EVERY=60 ;; yes:60) REMIND=no ;; *) REMIND=yes EVERY=90 ;; esac
+               save_conf; return 0 ;;
+    log)       log_view; return 0 ;;   # (as `fedokawaii log`)
+    inventory) inventory_view; return 0 ;;
+    change)    setsid -f kawa-config >/dev/null 2>&1 </dev/null; return 0 ;;   # (its own menu, by the bar)
+    keys)      setsid -f kawa-help >/dev/null 2>&1 </dev/null; return 0 ;;     # (the sheet, by the bar)
+    learn|typing|chess)   # (the learning room; chess and typing, the room at that part: S63.A.1)
+               local part=; [[ $a == learn ]] || part=$a
+               if [[ ${FEDOKAWAII_POPUP:-} == yes ]]; then   # (the popup gone: why it did not open, in a notice)
+                 local why; why=$(learn ${part:+"$part"} 2>&1) || notify-send -a desktop -u critical -- "${ICON_BOOK:-·}  lessons" "${why#  }"
+                 return 0
+               fi
+               learn ${part:+"$part"} && return 0; rc=1 ;;   # (lessons that cannot open say why, and wait)
+    *)         return 0 ;;
+  esac
+  pause "$rc" "$a"
+}
+
+backup_now() {   # kawa-backup, as you (the backup is yours, never root's)
+  command -v kawa-backup >/dev/null || { echo "  kawa-backup is missing — fedokawaii repair puts it back" >&2; return 1; }
+  # (what it says is wrong comes in by the two columns every line of this window keeps;
+  # restic's progress, on the terminal itself, is left as it draws it)
+  { kawa-backup 2>&1 1>&3 3>&- | sed -u 's/^/  /' >&2; return "${PIPESTATUS[0]}"; } 3>&1
+}
+freesync() {   # FreeSync as the card has it this moment (kawa-display --vrr: DRM's vrr_capable
+  # and VRR_ENABLED, not dwl's word), the setting beside it, and where the monitor shows it
+  local s l name cap now say
+  s=$(cat "${XDG_CONFIG_HOME:-$HOME/.config}/fedokawaii/vrr" 2>/dev/null)
+  case $s in always) say="always on" ;; off) say="off" ;; *) say="on while a window is full screen" ;; esac
+  l=$(kawa-display --vrr) || { echo "FreeSync: the graphics card could not be asked (the line above says why)"; return 1; }
+  while IFS=$'\t' read -r name cap now; do
+    if [[ $cap != yes ]]; then
+      echo "FreeSync: $name — the screen does not offer it: switch it on in the monitor's own menu (an LG UltraGear: the joystick → Game Adjust → Adaptive-Sync, or FreeSync, On — Extended for the widest range), or use a cable and port that carry it"
+    elif [[ $now == on ]]; then
+      echo "FreeSync: $name — ON now: the refresh follows the frames · setting: $say"
+    else
+      echo "FreeSync: $name — offered, off this moment · setting: $say"
+    fi
+  done <<<"$l"
+  echo "(the card's own state, this moment. With a window full screen, quick settings' FreeSync (Super+X) says on: the refresh follows its frames)"
+  grep -q $'\tyes\t' <<<"$l" || [[ $s == off ]]
+}
+snapshots() {   # the snapshots of / — read from the disk by kawa-snap, as root, so the list is
+  # there in a snapshot started from the boot menu too — then one restored, if you say so
+  local fs l n ty d de b v w=0 nums=() ans c
+  command -v snapper >/dev/null || { echo "  snapper is not installed — fedokawaii repair puts it back" >&2; return 1; }
+  fs=$(findmnt -no FSTYPE / 2>/dev/null)
+  [[ $fs == btrfs ]] || { echo "  no snapshots here: / is ${fs:-of an unknown kind}, and snapshots need Btrfs" >&2; return 1; }
+  l=$(root kawa-snap list) || return 1
+  [[ -n $l ]] || { echo "  no snapshots yet"; return 0; }
+  declare -F screen_row >/dev/null && w=$(screen_width 2>/dev/null) && w=$((w - 2)) || w=0   # (two columns in: a job's)
+  # fit TEXT N — TEXT in N letters at most, cut at a word's end (never mid-word, never an "…")
+  fit() {
+    local t=$1
+    ((${#t} <= $2)) && { printf '%s' "$t"; return; }
+    t=${t:0:$2+1}; [[ $t == *' '* ]] && t=${t% *}
+    printf '%s' "${t:0:$2}"
+  }
+  while IFS=$'\t' read -r n ty d de b; do
+    [[ $ty == post ]] && continue                       # (a dnf pair is its pre: "before" it)
+    v=$(date -d "$d UTC" '+%-d %b %H:%M' 2>/dev/null) || v=$d
+    [[ $b == booted ]] && v="running now · $v"
+    # (a list under a heading: its icon one cell in from the heading's, §7; the date ending where its rule does)
+    if ((w)); then printf '  '; screen_row "${ICON_HOURGLASS:-·}" "$(printf '%-4s %s' "$n" "$(fit "$de" $((w - 5 - 5 - ${#v} - 3)))")" "$v" "$w"; echo
+    else printf '  %-4s  %-46s  %s\n' "$n" "$(fit "$de" 46)" "$v"; fi
+    nums+=("$n")
+  done <<<"$l"
+  # (his files: inside the system until /home is its own subvolume — then they go back too)
+  local home=1; mountpoint -q /home || home=0
+  printf '\n  restore one — the whole system as it was then, from the next start (your\n'
+  if ((home)); then printf '  home stays as it is; the system now is kept, "old" brings it back):\n'
+  else printf '  home goes back to then too; the system now is kept, "old" brings it back):\n'; fi
+  printf '  (or at power-on: hold Shift (Esc/F8) for the boot menu → snapshots)\n'
+  printf '  its number, or enter for none: '
+  read -r ans </dev/tty 2>/dev/null || ans=""
+  [[ -n $ans ]] || return 0
+  grep -qxF -- "$ans" < <(printf '%s\n' "${nums[@]}") || { echo "  no snapshot $ans in the list — nothing changed" >&2; return 1; }
+  printf '  type yes to restore %s (or at power-on: hold Shift (Esc/F8) for the boot menu → snapshots): ' "$ans"
+  read -r c </dev/tty 2>/dev/null || c=""
+  [[ $c == yes ]] || { echo "  nothing changed"; return 0; }
+  if ((home)); then root kawa-snap restore "$ans" || return 1
+  else root kawa-snap restore "$ans" --with-home || return 1; fi
+  printf '  restart now? y/n '
+  read -rsn1 c </dev/tty 2>/dev/null || c=n; echo
+  [[ $c == [yY] ]] && systemctl reboot
+  return 0
+}
+# time_rows ICON — the moments in nums[] and when[] (the caller's: "%F %H:%M", your time) as rows:
+# the icon one cell in from the heading's (§7), the number and the time, the day ending where the
+# heading's rule does; each when[] becomes "HH:MM DAY" (today · yesterday · 30 Oct), as as_it_was reads it
+time_rows() {
+  local i t day today yday year w=0
+  today=$(date +%F) yday=$(date -d yesterday +%F) year=$(date +%Y)
+  declare -F screen_row >/dev/null && w=$(screen_width 2>/dev/null) && w=$((w - 2)) || w=0   # (two columns in: a job's)
+  for i in "${!nums[@]}"; do
+    t=${when[i]#* }
+    # (a backup lives a year: one of last year's says its year)
+    case ${when[i]% *} in "$today") day=today ;; "$yday") day=yesterday ;; "$year"-*) day=$(date -d "${when[i]% *}" '+%-d %b') ;;
+      *) day=$(date -d "${when[i]% *}" '+%-d %b %Y') ;; esac
+    if ((w)); then printf '  '; screen_row "$1" "$(printf '%-4s %s' "${nums[i]}" "$t")" "$day" "$w"; echo
+    else printf '  %-4s %s  %s\n' "${nums[i]}" "$t" "$day"; fi
+    when[i]="$t $day"
+  done
+}
+as_it_was() {   # as_it_was "HH:MM DAY" → the dialog's heading: "as it was at 16:00", "… yesterday at 16:00", "… on 30 Oct at 16:00"
+  local t=${1%% *} d=${1#* }
+  case $d in today) echo "as it was at $t" ;; yesterday) echo "as it was yesterday at $t" ;; *) echo "as it was on $d at $t" ;; esac
+}
+need_files() {   # files.sh (restored_dir, restore_into): the theme's — said when it is missing
+  declare -F restore_into >/dev/null && return 0
+  echo "  ~/.config/fedokawaii/files.sh is missing — fedokawaii theme puts it back" >&2; return 1
+}
+file_back() {   # a file or a folder of yours as it was in one of /home's snapshots (snapper's
+  # hourly and daily ones), copied into ~/Restored/ — never over what is there now. As you, no
+  # password: the snapshots are yours to read (setup gives /home/.snapshots your group), never to change
+  local s=$HOME_SNAPS top=${HOME_SNAPS%/.snapshots} rel l f n d i nums=() when=() ans at m
+  local snap work dir p took=() whole=0
+  # (a snapshot holds /home: your home is in it under its own name)
+  [[ $HOME == "$top"/* ]] || { echo "  your home ($HOME) is not in $top — its snapshots are $top's" >&2; return 1; }
+  rel=${HOME#"$top"}
+  [[ -e $s ]] || { echo "  no snapshots of your files yet — one is taken every hour"; return 0; }
+  [[ -x $s ]] || { echo "  your files' snapshots cannot be read here — fedokawaii repair lets you read them" >&2; return 1; }
+  # NUMBER<TAB>DATE (UTC, as snapper's own info.xml has it), the newest first
+  l=$(for f in "$s"/*/info.xml; do
+        n=${f%/info.xml}; n=${n##*/}
+        [[ $n =~ ^[0-9]+$ && -d $s/$n/snapshot$rel ]] || continue
+        d=$(sed -n 's:.*<date>\(.*\)</date>.*:\1:p' "$f" 2>/dev/null)
+        [[ $d =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}\ [0-9]{2}:[0-9]{2}:[0-9]{2}$ ]] && printf '%s\t%s\n' "$n" "$d"
+      done | sort -t$'\t' -k1,1nr)
+  [[ -n $l ]] || { echo "  no snapshots of your files yet — one is taken every hour"; return 0; }
+  # (every date in your time at once: one date for the list, never one a row)
+  mapfile -t nums < <(cut -f1 <<<"$l")
+  mapfile -t when < <(cut -f2 <<<"$l" | sed 's/$/ UTC/' | date -f - '+%F %H:%M')
+  ((${#when[@]} == ${#nums[@]})) || { echo "  the snapshots' dates could not be read" >&2; return 1; }
+  need_files || return 1
+  time_rows "${ICON_HOURGLASS:-·}"
+  printf '\n  your files as they were then: a file, a folder or several, copied into\n'
+  printf '  ~/Restored — what is there now stays as it is\n'
+  printf '  its number, or enter for none: '
+  read -r ans </dev/tty 2>/dev/null || ans=""
+  [[ -n $ans ]] || return 0
+  at=""; for i in "${!nums[@]}"; do [[ ${nums[i]} == "$ans" ]] && at=${when[i]}; done
+  [[ -n $at ]] || { echo "  no snapshot $ans in the list — nothing taken" >&2; return 1; }
+  command -v kawa-pick >/dev/null || { echo "  kawa-pick is missing — fedokawaii repair puts it back" >&2; return 1; }
+  m=$(as_it_was "$at")
+  snap=$s/$ans/snapshot$rel
+  work=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/fedokawaii-back.XXXXXX") || return 1
+  KAWA_PICK_TITLE=$m KAWA_PICK_ROOT=$snap kawa-pick --inside back "$snap" "$work"
+  # (only what that snapshot holds of your home: an answer from anywhere else is nothing taken —
+  # the home itself, q at its top, is said: it is not taken in one go)
+  while IFS= read -r p; do [[ $p == "$snap"/* ]] && took+=("$p"); [[ $p == "$snap" ]] && whole=1; done < <(cat -- "$work/answer" 2>/dev/null)
+  rm -rf -- "$work"
+  printf '\e[H\e[2J\e[3J'; job_head file
+  ((${#took[@]})) || { ((whole)) && echo "  the whole home is not taken in one go — mark its folders (space), then enter" || echo "  nothing taken"; return 0; }
+  dir=$(restored_dir) || return 1
+  printf '  %s, into %s:\n\n' "$m" "${dir/#"$HOME"/\~}"
+  restore_into "$dir" "$snap" "${took[@]}"
+}
+backup_back() {   # your files as a backup on the drive holds them (kawa-backup times, mount — as
+  # you: the backup is yours): a number, then a file, a folder or several picked inside it
+  # (kawa-pick's back mode, the backup opened read-only) and copied into ~/Restored. (All of it back
+  # in place is not offered: restic's restore, --overwrite never and all, still replaces a file of
+  # yours where the backup has a folder of that name and resets your folders' dates and modes —
+  # the master's T48 verdict 4; it comes back once it can only add what is missing)
+  local l i n ans id path m mnt work pid="" snap p dir nums=() ids=() paths=() when=() took=()
+  command -v kawa-backup >/dev/null || { echo "  kawa-backup is missing — fedokawaii repair puts it back" >&2; return 1; }
+  need_files || return 1
+  # (why not — no drive chosen, not plugged in, the password — kawa-backup says)
+  l=$(kawa-backup times) || return 1
+  [[ -n $l ]] || { echo "  no backup on the drive yet — back up now makes the first"; return 0; }
+  mapfile -t ids < <(cut -f1 <<<"$l"); mapfile -t paths < <(cut -f3 <<<"$l")
+  mapfile -t when < <(cut -f2 <<<"$l" | date -f - '+%F %H:%M')
+  ((${#when[@]} == ${#ids[@]})) || { echo "  the backups' dates could not be read" >&2; return 1; }
+  for i in "${!ids[@]}"; do nums+=("$((i + 1))"); done
+  time_rows "${ICON_ARCHIVE:-·}"
+  printf '\n  your files as a backup holds them: a file, a folder or several, copied into\n'
+  printf '  ~/Restored — what is there now stays as it is\n'
+  printf '  its number, or enter for none: '
+  read -r ans </dev/tty 2>/dev/null || ans=""
+  [[ -n $ans ]] || return 0
+  # (compared as words, as file_back's: "08" is no number of the list, and no octal for bash)
+  i=""; for n in "${!nums[@]}"; do [[ ${nums[n]} == "$ans" ]] && i=$n; done
+  [[ -n $i ]] || { echo "  no backup $ans in the list — nothing taken" >&2; return 1; }
+  id=${ids[i]} path=${paths[i]} m=$(as_it_was "${when[i]}")
+  command -v kawa-pick >/dev/null || { echo "  kawa-pick is missing — fedokawaii repair puts it back" >&2; return 1; }
+  mnt=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/fedokawaii-backup.XXXXXX") || return 1
+  work=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/fedokawaii-back.XXXXXX") || { rmdir -- "$mnt"; return 1; }
+  # (its own shell: closed or stopped while the backup is open, it is closed all the same — never
+  # a mount left behind — and the menu's own traps stay as they are)
+  ( trap 'fusermount3 -uz "$mnt" 2>/dev/null; wait "$pid" 2>/dev/null; rm -rf -- "$work"; rmdir -- "$mnt" 2>/dev/null' EXIT
+    trap 'exit 129' HUP; trap 'exit 143' TERM
+    printf '  opening the backup — on a USB drive, a moment\n'
+    kawa-backup mount "$mnt" 2>"$work/why" & pid=$!
+    # (restic reads the backup's index first: many seconds on a slow drive — two minutes at most)
+    for ((n = 0; n < 1200; n++)); do [[ -d $mnt/ids/$id ]] && break; kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    snap=$mnt/ids/$id$path
+    if [[ ! -d $snap ]]; then
+      if kill -0 "$pid" 2>/dev/null; then echo "  the backup did not open within two minutes (a slow drive?) — try again" >&2
+      else echo "  the backup could not be opened: $(sed -n 1p "$work/why" 2>/dev/null)" >&2; fi
+      exit 1
+    fi
+    KAWA_PICK_TITLE=$m KAWA_PICK_ROOT=$snap kawa-pick --inside back "$snap" "$work"
+    # (only what that backup holds: an answer from anywhere else is nothing taken; the home itself is said)
+    whole=0
+    while IFS= read -r p; do [[ $p == "$snap"/* ]] && took+=("$p"); [[ $p == "$snap" ]] && whole=1; done < <(cat -- "$work/answer" 2>/dev/null)
+    printf '\e[H\e[2J\e[3J'; job_head restore
+    ((${#took[@]})) || { ((whole)) && echo "  the whole home is not taken in one go — mark its folders (space), then enter" || echo "  nothing taken"; exit 0; }
+    dir=$(restored_dir) || exit 1
+    printf '  %s, into %s:\n\n' "$m" "${dir/#"$HOME"/\~}"
+    restore_into "$dir" "$snap" "${took[@]}" )
+}
+backup_drive() {   # another drive for the backups, from those plugged in (kawa-backup's picker; root's password to save it)
+  command -v kawa-backup >/dev/null || { echo "  kawa-backup is missing — fedokawaii repair puts it back" >&2; return 1; }
+  kawa-backup pick; local rc=$?
+  ((rc == 4)) && return 0                         # (none plugged in, or none picked: said by it)
+  return "$rc"
+}
+learn() {   # [PART] the learning room: a window of its own on the desktop, tiled — what a lesson asks
+  # you to type goes in the terminal beside it; chess and typing: their own windows, as Super+U opens
+  # them (bin/kawa-system); on a text console, the next lesson as text
+  [[ -r $TK/docs/lessons/days.tsv ]] || { echo "  the lessons are missing: $TK/docs/lessons — fedokawaii repair puts them back" >&2; return 1; }
+  command -v kawa-learn >/dev/null || { echo "  kawa-learn is missing — fedokawaii repair puts it back" >&2; return 1; }
+  if [[ -z ${WAYLAND_DISPLAY:-} ]]; then KAWA_TOOLKIT=$TK kawa-learn --text; return; fi
+  case ${1:-} in
+    chess)  setsid -f kawa-chess --window >/dev/null 2>&1 </dev/null; return 0 ;;
+    typing) setsid -f kawa-term --float --once typing --dialog typing 81x39 -- kawa-typing >/dev/null 2>&1 </dev/null; return 0 ;;
+  esac
+  KAWA_TOOLKIT=$TK setsid -f kawa-term --app kawa-learn lessons kawa-learn ${1:+--part "$1"} >/dev/null 2>&1 </dev/null
+}
+
+ascii() {   # for a text console whose font may lack them: plain stand-ins
+  if on_console; then sed 's/·/-/g; s/—/-/g; s/…/.../g; s/→/->/g; s/§/s./g'; else cat; fi
+}
+
+# ── commands ────────────────────────────────────────────────────────────────────────────
+(($#)) || set -- status   # (alone, it says how things stand: the list of commands is `fedokawaii help`)
+case ${1:-} in
+  --run)      run "${2:-}" ;;                                         # (a job's window, and the tests')
+  --job)      job_window "${2:-}" ;;                                # (hand's: the job's window)
+  --job-run)  BACK="closes this window"; unset FEDOKAWAII_POPUP; run "${2:-}" ;;            # (inside it)
+  # (a word more than a command takes is a slip, never ignored: `upgrade now` is no --now)
+  status|update|pull|verify|repair|theme|drift|snapshots|file|restore|drive|carry|stick|bring|backup|log|inventory|settings|learn|copy|diff|apply)
+              (($# == 1)) || { echo "fedokawaii $1 takes nothing more (\"$2\") — fedokawaii help" >&2; exit 2; } ;;&
+  upgrade)    [[ $# == 1 || ( $# == 2 && $2 == --now ) ]] || { echo "usage: fedokawaii upgrade [--now]" >&2; exit 2; }
+              as_root upgrade ${2:+"$2"} ;;
+  status)     ( release_check >/dev/null 2>&1 & )                      # (never waited on)
+              # (a terminal on the desktop: a screen of its own — heading, rows; else plain lines)
+              if [[ -t 1 ]] && ! on_console; then job_head status; status_rows; else status | ascii; fi ;;
+  update|verify|repair|theme|drift) as_root "$1" ;;
+  snapshots)  snapshots ;;
+  file)       file_back ;;
+  restore)    backup_back ;;
+  drive)      backup_drive ;;
+  carry)      kawa-carry pack ;;
+  stick)      kawa-stick ;;
+  bring)      kawa-carry back ;;
+  backup)     backup_now ;;
+  log)        log_view ;;
+  inventory)  inventory_view ;;
+  settings)   run settings ;;
+  remind)
+    case ${2:-check} in
+      check)    remind check ;;
+      quiet)    remind ;;                                 # (the session's timer: silent unless due)
+      on)       REMIND=yes; save_conf; echo "reminders on — every $EVERY days" ;;
+      off)      REMIND=no; save_conf; echo "reminders off" ;;
+      every)    if ! [[ ${3:-} =~ ^[0-9]{1,3}$ ]] || ((10#$3 < 7 || 10#$3 > 365)); then echo "every DAYS: 7–365" >&2; exit 2; fi
+                EVERY=$((10#$3)); REMIND=yes; save_conf; echo "an update every $EVERY days" ;;
+      wait)     if ! [[ ${3:-} =~ ^[0-9]{1,3}$ ]] || ((10#$3 > 180)); then echo "wait DAYS: 0–180" >&2; exit 2; fi
+                WAIT=$((10#$3)); save_conf; echo "a new release is offered $WAIT days after it is out" ;;
+      *)        echo "usage: fedokawaii remind [check | every DAYS | wait DAYS | on | off]" >&2; exit 2 ;;
+    esac ;;
+  learn)      learn ;;
+  freesync)   (($# == 1)) || { echo "fedokawaii freesync takes nothing more — fedokawaii help" >&2; exit 2; }
+              freesync ;;
+  report)     [[ $# == 1 || ( $# == 2 && $2 == @(--quick|--perf) ) ]] || { echo "usage: fedokawaii report [--quick | --perf]" >&2; exit 2; }
+              exec /usr/local/bin/fedokawaii-report ${2:+"$2"} ;;   # (it asks for root itself)
+  copy)       copy_make ;;
+  pull)       pull ;;
+  --adopt)    (($# == 2)) || exit 2; adopt "$2" ;;          # (setup's last step, as you: the clone it ran from)
+  diff)       copy_diff ;;
+  keep)       shift; (($#)) || { echo "usage: fedokawaii keep FILE…" >&2; exit 2; }; keep_file "$@" ;;
+  apply)      copy_apply ;;
+  change)     exec kawa-config ;;
+  selftest)   [[ $# == 1 || ( $# == 2 && $2 == --sandbox ) ]] || { echo "usage: fedokawaii selftest [--sandbox]" >&2; exit 2; }
+              need_toolkit || exit 1; exec sudo bash "$TK/tools/selftest.sh" ${2:+"$2"} ;;
+  trial)      shift; need_toolkit || exit 1; exec bash "$TK/tools/container-trial.sh" "$@" ;;   # (as you: rootless podman)
+  -h|--help|help) sed -n '2,/^[^#]/{/^#/p}' "$0" | sed 's/^# \{0,1\}//' ;;
+  *)          echo "fedokawaii: unknown command \"$1\" — fedokawaii help" >&2; exit 2 ;;
+esac

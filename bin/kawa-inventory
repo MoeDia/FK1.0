@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# kawa-inventory — every app the manifest installs, its version, where it comes from and what
+# updates it: one table, read live (fedokawaii inventory). Generated from lib/manifest.sh,
+# lib/upstream.sh, never a list of its own; versions from rpm and the pins.
+#   kawa-inventory         the table, aligned
+#   kawa-inventory --tsv   NAME<TAB>VERSION<TAB>FROM<TAB>UPDATED BY
+#   kawa-inventory modified   every program we changed or wrote: its patch or source, what it does
+#   kawa-inventory menus      every menu of our own: its script, what it opens
+set -u
+TK=${KAWA_TOOLKIT:-/usr/local/lib/fedokawaii}
+STATE_DIR=${STATE_DIR:-/var/lib/fedokawaii}
+# shellcheck source=/dev/null
+. "$TK/lib/manifest.sh"
+# shellcheck source=/dev/null
+. "$TK/lib/upstream.sh"
+
+rows() {
+  local gpu=${GPU:-amd} n v f p l
+  declare -A ver from
+  # (dnf5's --qf writes \t literally: a bar parts the fields)
+  while IFS='|' read -r n v f; do ver[$n]=$v; from[$n]=$f; done \
+    < <(dnf5 repoquery --installed --qf '%{name}|%{version}|%{from_repo}\n' 2>/dev/null)
+  while IFS= read -r p; do
+    [[ -n $p ]] || continue
+    n=${p%%[[:space:]]*}
+    [[ -n ${ver[$n]:-} ]] || continue
+    f=${from[$n]}
+    # (installed by a transaction dnf stored: the repository is in the brackets)
+    [[ $f == @stored_transaction\(*\) ]] && f=${f#@stored_transaction(} f=${f%)}
+    case $f in
+      copr:*) l=${f#copr:copr.fedorainfracloud.org:}; f="COPR ${l/:/\/}" ;;
+      rpmfusion*) f="RPM Fusion" ;;
+      updates|fedora|fedora-*|updates-*|anaconda) f="Fedora" ;;
+      ""|@*) f="a repository of its own" ;;
+      *) f="its repository ($f)" ;;
+    esac
+    printf '%s\t%s\t%s\t%s\n' "$n" "${ver[$n]}" "$f" "fedokawaii update (dnf)"
+  done < <(manifest_all "$gpu" | sort -u)
+  for p in "${UPSTREAM[@]}"; do
+    n=${p%%|*}; l=${p#*|}; l=${l%%|*}; v=${p#*|*|}; v=${v%%|*}
+    printf '%s\t%s\t%s\t%s\n' "$n" "${v#v}" "GitHub $l" "pinned with the desktop"
+  done
+  printf '%s\t%s\t%s\t%s\n' steam "-" "Flathub ($STEAM_APP)" "fedokawaii update (flatpak)"
+}
+
+# a script's or source's own description: the sentence after "name —" in its header (its
+# comment lines joined), and when that runs past one line of the table, cut at the last clause
+# (", " "; " ": " " — ") outside any brackets that fits MAX: never a word cut, never an open "("
+describe() {   # describe FILE [MAX]
+  LC_ALL=C.UTF-8 awk -v M="${2:-80}" '
+    NR > 12 { exit }
+    { l = $0; sub(/^[#*\/" ]*/, "", l) }
+    !on && /—/ { sub(/^[^—]*— */, "", l); on = 1; t = l; if (t ~ /\.( |$)/) exit; next }
+    on { if (l == "" || $0 ~ /^# {3}/) exit; t = t " " l; if (l ~ /\.( |$)/) exit }
+    END {
+      if (!on) exit
+      if (match(t, /\. /)) t = substr(t, 1, RSTART)
+      sub(/[.,:; ]+$/, "", t)
+      if (length(t) > M) {
+        d = 0; cut = 0
+        for (i = 1; i <= length(t) && i <= M; i++) {
+          ch = substr(t, i, 1)
+          if (ch == "(") d++; else if (ch == ")") d--
+          else if (d == 0 && (substr(t, i, 2) ~ /^[,;:] $/ || substr(t, i, 3) == " — ")) cut = i - 1
+        }
+        if (cut) t = substr(t, 1, cut)
+      }
+      print t
+    }' "$1"
+}
+modified() {
+  local f d n hunks l
+  for f in "$TK"/src/*/*.patch; do
+    [[ -f $f ]] || continue
+    d=${f%/*}; n=${d##*/}
+    hunks=$(grep -c '^@@' "$f")
+    case $n in
+      dwl)  l="the compositor: gaps, frames, its moves (unroll, slide, roll, circle), lock and screen hooks, the desktop's keys" ;;
+      mako) l="the notices: the shadow frame, pixel icons in the summary, hanging indent" ;;
+      foot) l="one private escape (OSC 7700) so an app can size the window's font" ;;
+      syncplay) l="mpv connection retried, a clean close, Syncplay and its mpv closing as one" ;;
+      yazi) l="every one of its boxes drawn as the design system's panel, in whole cells, keys as tiles" ;;
+      *)    l=$(sed -n '2,12{/^[A-Za-z]/{s/^[^—]*— *//;p;q}}' "$f") ;;
+    esac
+    printf '%s\t%s\t%s\n' "$n" "patched, $hunks hunks" "$l"
+  done
+  for d in "$TK"/src/kawa-*/; do
+    n=${d%/}; n=${n##*/}
+    f=$(compgen -G "$d*.c" | sed -n 1p)
+    printf '%s\t%s\t%s\n' "$n" "written here (C)" "$(describe "$f")"
+  done
+}
+# the rows aligned like column -t, the last column wrapped at words so a line fits WIDTH (the
+# window's 120 columns less the two the caller indents): never a cut word, nothing past the edge
+table() {   # table < TSV
+  LC_ALL=C.UTF-8 awk -F'\t' -v W="${KAWA_INVENTORY_WIDTH:-118}" '
+    { n[NR] = NF; for (i = 1; i <= NF; i++) c[NR, i] = $i
+      if (NF > m) m = NF }
+    END {
+      for (r = 1; r <= NR; r++) for (i = 1; i < m; i++) if (length(c[r, i]) > w[i]) w[i] = length(c[r, i])
+      for (i = 1; i < m; i++) lead += w[i] + 2
+      room = W - lead; pad = sprintf("%" lead "s", "")
+      for (r = 1; r <= NR; r++) {
+        line = ""; for (i = 1; i < m; i++) line = line sprintf("%-" w[i] "s  ", c[r, i])
+        k = split(c[r, m], word, " "); cur = ""
+        for (j = 1; j <= k; j++) {
+          if (cur != "" && length(cur) + 1 + length(word[j]) > room) { print line cur; line = pad; cur = word[j] }
+          else cur = (cur == "" ? word[j] : cur " " word[j])
+        }
+        print line cur
+      }
+    }'
+}
+menus() {
+  local f n
+  for f in "$TK"/bin/kawa-*; do
+    grep -qE '^[^#]*([|;(]|^|do|then) *kawa-menu( |$)' "$f" 2>/dev/null || continue
+    n=${f##*/}; [[ $n == @(kawa-menu|kawa-panel) ]] && continue
+    printf '%s\t%s\n' "$n" "$(describe "$f" 100)"
+  done
+}
+
+case ${1:-} in
+  modified) { printf 'WHAT\tHOW\tWHAT IT DOES\n'; modified; } | table ;;
+  menus)    { printf 'MENU\tWHAT IT OPENS\n'; menus; } | table ;;
+  --tsv) rows ;;
+  --align) table ;;   # (the aligner alone, for the tests)
+  "")    { printf 'APP\tVERSION\tFROM\tUPDATED BY\n'; rows; } | table ;;
+  -h|--help) echo "usage: kawa-inventory [--tsv|modified|menus]" ;;
+  *)     echo "usage: kawa-inventory [--tsv|modified|menus]" >&2; exit 2 ;;
+esac

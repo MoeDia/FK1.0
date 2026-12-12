@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# tests/look/test_saver.sh — kawa-saver, the screensaver (src/kawa-saver, C): built here as
+# theme.sh builds it (when this machine has cc and Wayland's headers), then everything it
+# decides before it shows — switched off (the lock alone), the lock already up, one at a time,
+# its colours —, what it draws, measured from render.c's frames (the same world with no screen),
+# its source's promises (input held and never passed on, the lock behind it); and kawa-idle,
+# which starts it: never while something plays. On a screen: tools/regress/saver-lock.sh, saver-dark.sh.
+. "$(dirname "$0")/../lib/harness.sh"
+. "$(dirname "$0")/lib.sh"
+SRC=$REPO/src/kawa-saver
+
+case_ "the sources: built as theme.sh builds it, without a warning (and the world with no screen, for the rest of this test)"
+look
+if command -v cc >/dev/null && pkg-config --exists wayland-client wayland-scanner wayland-protocols libpng 2>/dev/null; then
+  B=$TMP/build; mkdir -p "$B"; cp "$SRC"/* "$B/"
+  make -s -C "$B" O="$B" >"$TMP/make.log" 2>&1 && _ok || _no "it does not build: $(head -n 5 "$TMP/make.log")"
+  make -s -C "$B" O="$B" render >>"$TMP/make.log" 2>&1 && _ok || _no "the renderer does not build: $(head -n 5 "$TMP/make.log")"
+  lacks "$(cat "$TMP/make.log")" "warning"
+  SAVER=$B/kawa-saver RENDER=$B/kawa-saver-render
+else
+  echo "  (no cc or Wayland headers here: built by theme.sh only)"; SAVER="" RENDER=""
+fi
+grep -q 'TOOLS=(.*kawa-saver' "$REPO/theme.sh" && _ok || _no "theme.sh does not build it"
+case_ "no kanji in it: he keeps them to the stamps, the lock's quote and the day; no sashiko, no dots left"
+eq "$(python3 -I -c '
+import sys, unicodedata
+print("".join(c for f in sys.argv[1:] for c in open(f, encoding="utf-8").read() if unicodedata.east_asian_width(c) == "W"))' "$SRC/kawa-saver.c" "$SRC/world.h" "$SRC/render.c")" ""
+for w in hitomezashi sashiko sew_step stitch_frame glyphs.h; do lacks "$(cat "$SRC/kawa-saver.c" "$SRC/world.h" "$SRC/Makefile")" "$w"; done
+
+if [[ -n $SAVER ]]; then
+  saver() { env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET "$SAVER" "$@"; }
+  W=$HOME/.local/state/fedokawaii/saver
+  config .config/fedokawaii/themes .local/share/fedokawaii/dark .local/share/fedokawaii/light
+  ln -sfn themes/dark "$HOME/.config/fedokawaii/current"
+
+  stub kawa-lock                                    # (the lock behind it: a stand-in)
+  case_ "--help, and wrong use: exit 2"
+  rc 0 saver --help; has "$(saver --help)" "any input ends it"
+  rc 2 saver --bogus; rc 2 saver --pace 0; rc 2 saver --idle 10
+
+  case_ "the one transition is dwl's now (kawa-wash): no --wash here, no grim"
+  rc 2 saver --wash
+  src=$(cat "$SRC/kawa-saver.c" "$SRC/world.h")
+  lacks "$src" "wash_frame"; lacks "$src" '"grim"'
+  case_ "--idle (away 15 min): switched off in quick settings, the lock alone at once"
+  mkdir -p "${W%/*}"; echo off >"$W"
+  rc 0 saver --idle; called '^kawa-lock $'
+  case_ "--idle, but it cannot show (no screen here): said — and the lock comes all the same"
+  echo on >"$W"; reset_calls
+  out=$(saver --idle 2>&1); has "$out" "no Wayland session"; called '^kawa-lock $'
+  case_ "a look at it (no --idle) that cannot show: said, exit 1, nothing locks"
+  reset_calls; out=$(saver 2>&1); eq "$?" 1; has "$out" "no Wayland session"; not_called '^kawa-lock'
+  rm -f "$W"
+
+  case_ "locked (kawa-lock's mark): nothing to show — the lock is over everything"
+  : >"$XDG_RUNTIME_DIR/kawa-lock.locked"
+  out=$(saver 2>&1); eq "$?$out" 0
+  rm -f "$XDG_RUNTIME_DIR/kawa-lock.locked"
+
+  case_ "one at a time: a second one while the first shows leaves at once"
+  exec 7>"$XDG_RUNTIME_DIR/kawa-saver.lock"; flock 7
+  out=$(saver 2>&1); eq "$?$out" 0
+  exec 7>&-
+
+  case_ "its colours: the theme's saver.conf, all ten — missing, it says what to repair"
+  names="spark_hot spark spark_cool spark_dim drift drift_lo seal seal_hot seal_cut shade "
+  for t in dark light; do
+    eq "$(grep -c '^[a-z0-9_]*=[0-9a-f]\{6\}$' "$REPO/configs/home/.config/fedokawaii/themes/$t/saver.conf")" 10 "$t"
+    eq "$(sed -n 's/=.*//p' "$REPO/configs/home/.config/fedokawaii/themes/$t/saver.conf" | grep -v '^#' | tr '\n' ' ')" "$names" "$t: the names kawa-saver reads"
+  done
+  has "$(cat "$SRC/world.h")" '"spark_hot", "spark", "spark_cool", "spark_dim", "drift", "drift_lo", "seal", "seal_hot", "seal_cut", "shade",'
+  rm "$HOME/.config/fedokawaii/current"
+  out=$(saver 2>&1); eq "$?" 1; has "$out" "saver.conf"; has "$out" "fedokawaii repair"
+  ln -sfn themes/dark "$HOME/.config/fedokawaii/current"
+fi
+
+case_ "the scene, both moods (LOCK4, tools/build-lock4.py): a plain one — the lock asleep is the lock's ground alone, pixel for pixel; no art, no animation"
+for t in dark light; do
+  d=$REPO/configs/home/.local/share/fedokawaii/$t
+  out=$(python3 -I - "$d" <<'PY' 2>&1
+import pathlib, sys
+from PIL import Image
+d = pathlib.Path(sys.argv[1])
+kv = {}
+for ln in (d / "saver-scene.txt").read_text().splitlines():
+    w = ln.split("#")[0].split()
+    if w:
+        kv.setdefault(w[0], []).append(w[1:])
+assert kv == {"size": [["1920", "1080"]], "wall": [["saver-wall.png"]], "plain": [[]]}, kv
+wall = Image.open(d / "saver-wall.png").convert("RGB")
+assert wall.size == (1920, 1080)
+assert wall.tobytes() == Image.open(d / "lock-ground.png").convert("RGB").tobytes(), "the saver's wall is not the lock's ground"
+print("asleep ok")
+PY
+)
+  eq "$out" "asleep ok" "$t"
+done
+
+if [[ -n $RENDER ]]; then
+  mkdir -p "$HOME/.config/fedokawaii"
+  for t in dark light; do
+    case_ "$t: the world with no screen: asleep it is its picture, still, and nothing over it (no shade, no air, no seal, the ember at its first frame: S225.18); it comes at once (no scroll, no frames of a fall); a step costs next to nothing"
+    ln -sfn "themes/$t" "$HOME/.config/fedokawaii/current"
+    o=$TMP/r-$t; mkdir -p "$o"
+    out=$("$RENDER" "$o" --steps 48 --every 12 --fall --frames 26 --seed 3 2>&1); rc=$?
+    eq "$rc" 0 "the renderer: $out"
+    has "$out" "the air: 0 rects on average, 0 at most"
+    res=$(python3 -I - "$o" "$REPO/configs/home/.local/share/fedokawaii/$t" <<'PY' 2>&1
+import pathlib, sys
+from PIL import Image, ImageChops
+o, d = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+wall = Image.open(d / "saver-wall.png").convert("RGB")
+W, H = wall.size
+CLEAR = (255, 0, 255)
+seen = set()
+for s in (12, 24, 36, 48):
+    box = ImageChops.difference(Image.open(o / f"step-{s:06d}.ppm").convert("RGB"), wall).getbbox()
+    assert box is None, f"step {s}: the sleep is not its still picture: {box}"
+assert not sorted(o.glob("fall-*.ppm")), "a plain scene still falls (S225.18: at once)"
+print("plain ok")
+PY
+)
+    eq "$res" "plain ok" "$t"
+    us=$(sed -n 's/^a step: \([0-9]*\) µs.*/\1/p' <<<"$out")
+    ((us < 4000)) && _ok || _no "a step costs $us µs on average"
+  done
+  case_ "the lock's mood, not the desktop's theme (kawa-idle: KAWA_SAVER_MOOD from kawa-sun, the clock): a dark desktop by day sleeps as the sun's ring, the lock under it the day's"
+  ln -sfn themes/dark "$HOME/.config/fedokawaii/current"
+  o=$TMP/r-mood; mkdir -p "$o"
+  KAWA_SAVER_MOOD=light "$RENDER" "$o" --steps 12 --every 12 >/dev/null 2>&1
+  python3 -I -c 'import sys; from PIL import Image, ImageChops
+sys.exit(ImageChops.difference(Image.open(sys.argv[1]).convert("RGB"), Image.open(sys.argv[2]).convert("RGB")).getbbox() is not None)' \
+    "$o/step-000012.ppm" "$REPO/configs/home/.local/share/fedokawaii/light/saver-wall.png" && _ok || _no "KAWA_SAVER_MOOD=light did not show the day's sleep"
+  KAWA_SAVER_MOOD=bogus "$RENDER" "$o" --steps 12 --every 12 >/dev/null 2>&1
+  python3 -I -c 'import sys; from PIL import Image
+sys.exit(Image.open(sys.argv[1]).convert("RGB").getpixel((0, 0)) != (16, 14, 13))' "$o/step-000012.ppm" && _ok || _no "a mood that is none: not the theme's (its desk, S206.1)"
+  grep -qF '  away) KAWA_SAVER_MOOD=$(kawa-sun 2>/dev/null) exec kawa-saver --idle ;;' "$REPO/bin/kawa-idle" && _ok || _no "kawa-idle does not hand the saver the lock's mood"
+fi
+grep -q 'if (art.plain)                    /\* (the painting and its strips, still' "$SRC/world.h" && ! grep -q 'PLAIN_FALL_MS' "$SRC/world.h" "$SRC/kawa-saver.c" "$SRC/render.c" \
+  && grep -qF 'double f = art.plain ? 1 : (t - fall_at) / FALL_MS;' "$SRC/kawa-saver.c" && _ok || _no "world.h: no plain scene, or it still moves"
+grep -Pzq 'if \(lock_up\(\) && !falling && t >= wake_from\) \{\n\t+if \(art.plain\) \{.*\n.*\n\t+if \(held == 0\)\n\t+break;' "$SRC/kawa-saver.c" && _ok || _no "a plain scene does not leave at once over the lock, the waking key up again"
+
+case_ "input: the keyboard held while it shows, every key and button waited out, any of them ends it"
+sc=$(cat "$SRC/kawa-saver.c")
+has "$sc" "zwlr_layer_surface_v1_set_keyboard_interactivity(o->layer, 1)"
+has "$sc" "ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY"
+has "$sc" "if (t - leave_at > (idle_mode ? 15000 : 3000))" "never held for good: 3 s, 15 s waiting for the lock"
+has "$sc" "if (held == 0)" "without a lock: gone once every key is up"
+for f in kb_key pt_button pt_axis pt_motion; do grep -A12 "^static void $f" "$SRC/kawa-saver.c" | grep -q leave_now && _ok || _no "$f does not end it"; done
+
+case_ "--idle: the lock started once the painting covers the screen (under it: dwl keeps the saver over the lock), so the first input only opens the painting onto a lock already up; one not up yet started at the first input, and the world wakes only once it is (no key slips through)"
+m=$(sed -n '/^int main/,/^}/p' "$SRC/kawa-saver.c")
+grep -A3 'if (lock_due && t >= lock_due) {' <<<"$m" | grep -q 'lock_due = 0;' && grep -A4 'if (lock_due && t >= lock_due) {' <<<"$m" | grep -q 'lock_start();' && _ok || _no "--idle does not lock as it covers the screen"
+has "$m" 'if (locked() && !idle_mode)' "--idle while locked already: the saver over the lock"
+has "$m" 'if (lock_up() && !falling && t >= wake_from) {' "the world wakes only over a lock that is up"
+has "$m" 'if (!idle_mode && t >= next_look) {' "its own lock never ends it"
+grep -A9 '^static void leave_now' "$SRC/kawa-saver.c" | grep -q 'if (idle_mode && !lock_started)' && _ok || _no "leave_now: no --idle branch"
+grep -A9 '^static void leave_now' "$SRC/kawa-saver.c" | grep -q 'lock_start();' && _ok || _no "the first input does not start the lock"
+b=$(sed -n '/^static void lock_start(void)$/,/^}/p' "$SRC/kawa-saver.c")
+has "$b" 'execlp("kawa-lock", "kawa-lock", (char *)NULL);'; lacks "$b" "waitpid" "started, not waited for (the painting stays up meanwhile)"
+u=$(sed -n '/^static bool lock_up(void)$/,/^}/p' "$SRC/kawa-saver.c")
+has "$u" "waitpid(lock_pid, &st, WNOHANG)"
+has "$u" "if (r > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0)" "up only when kawa-lock said so (exit 0)"
+has "$u" "lock_start();" "a lock that did not come up (fork failed, kawa-lock exit 1, 127) is started again: the saver never leaves an unlocked desktop (fk-d review)"
+lacks "$u" "if (lock_pid <= 0)
+		return true;" "a lock never started counted as up"
+case_ "over the lock: opaque while it sleeps (nothing under it drawn, no frames for the lock), clear as it opens; the screens dark: no steps, no frames"
+has "$sc" 'wl_surface_set_opaque_region(o->surface, r);'; has "$sc" 'wl_surface_set_opaque_region(o->surface, NULL);'
+has "$(sed -n '/^static void wake_begin/,/^}/p' "$SRC/kawa-saver.c")" "opaque(false);"
+has "$m" 'if (!dark && t >= next) {' "no step in the dark"
+has "$m" 'dark ? 1000' "a look a second, no more, in the dark"
+has "$(sed -n '/^static void leave_now/,/^}/p' "$SRC/kawa-saver.c")" 'screens_dark(leave_at) ? WOKEN_MS : 0' "screens lit by the key: the monitor finds its signal before the world wakes"
+
+# ── kawa-idle: away 15 min the screensaver (and the lock), 30 min dark — never while playing ──
+look
+argv kawa-saver; argv kawa-lock
+n=$TMP/n
+stub playerctl 'c=$(cat "'"$n"'" 2>/dev/null || echo 0); echo $((c + 1)) >"'"$n"'"; [ "$c" -lt "${PLAYING:-0}" ] && echo Playing || echo Paused'
+stub systemd-inhibit '[ -e "$FAKE_TMP/inhibit" ] && echo "helium 1000 me 4242 helium idle Playing video block"; exit 0'
+argv sleep
+case_ "nothing playing: away runs the screensaver (--idle), dark the screens off"
+rc 0 kawa-idle away; args_eq kawa-saver 1 --idle
+rc 0 kawa-idle dark; args_eq kawa-lock 1 --screens off
+eq "$(ncalls sleep)" 0 "no wait"
+case_ "music playing (MPRIS): it waits, a look every 30 s, and goes on once it stops"
+look; argv kawa-saver; argv kawa-lock; argv sleep; n=$TMP/n
+stub playerctl 'c=$(cat "'"$n"'" 2>/dev/null || echo 0); echo $((c + 1)) >"'"$n"'"; [ "$c" -lt 2 ] && echo Playing || echo Paused'
+stub systemd-inhibit
+rc 0 kawa-idle away
+eq "$(ncalls sleep)" 2 "two looks while it played"; args_eq sleep 1 30; args_eq kawa-saver 1 --idle
+case_ "an idle lock in logind (systemd-inhibit --what=idle): it waits too"
+look; argv kawa-saver; argv kawa-lock
+stub playerctl; : >"$TMP/inhibit"
+stub systemd-inhibit '[ -e "'"$TMP"'/inhibit" ] && echo "helium 1000 me 4242 helium idle Playing video block"; exit 0'
+stub sleep 'rm -f "'"$TMP"'/inhibit"'
+rc 0 kawa-idle dark; args_eq kawa-lock 1 --screens off; called '^sleep 30$'
+case_ "back (a key, a move): a wait still running ends there — nothing shows, nothing locks"
+look; argv kawa-saver
+stub playerctl 'echo Playing'; stub systemd-inhibit; stub sleep '/bin/sleep 0.1'
+kawa-idle away & p=$!
+for _ in {1..20}; do grep -q '^sleep' "$CALLS" && break; /bin/sleep 0.1; done
+rc 0 kawa-idle back
+for _ in {1..30}; do kill -0 "$p" 2>/dev/null || break; /bin/sleep 0.1; done
+kill -0 "$p" 2>/dev/null && { _no "the wait outlived the return"; kill "$p"; } || _ok
+eq "$(ncalls kawa-saver)" 0
+case_ "one of each at a time; wrong use: exit 2"
+rc 2 kawa-idle; rc 2 kawa-idle soon; rc 0 kawa-idle --help
+
+done_

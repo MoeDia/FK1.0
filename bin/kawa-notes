@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# kawa-notes — Super+N: your notes, in a small floating window; Super+N again closes it.
+# A list of your notes down its left (~/notes/*.md, notes.md first) and the page beside it, nothing
+# else (S225.13): it opens on notes.md, at its end, ready to type, and saves as you type — there is
+# no save key, and whichever way the window goes, nothing is lost. Tab turns to the next note,
+# Shift+Tab to the one before, Ctrl+N starts a new one (~/.config/fedokawaii/notes.lua: the page).
+# (Its own part: --inside, what runs in the window.)
+set -u
+NOTES=${KAWA_NOTES:-$HOME/notes/notes.md}
+
+case ${1:-} in
+  "")         # the window, a small floating one; the same key again closes it (kawa-term --once)
+    exec kawa-term --float --once notes notes 64x41 -- "$0" --inside ;;
+  --inside)   # in the window: neovim, with notes.lua as its whole configuration. No swap file (-n):
+              # every change is in the file itself at once, and a window closed under it would leave
+              # one behind — and with it a "Found a swap file" question next time. No ShaDa
+              # (-i NONE): the page needs no registers, marks or history from other sessions
+    mkdir -p "${NOTES%/*}" || exit 1
+    [[ -e $NOTES ]] || : >"$NOTES"
+    KAWA_NOTES_DIR=${NOTES%/*} exec nvim -n -i NONE -u ~/.config/fedokawaii/notes.lua -- "$NOTES" ;;
+  -h|--help) sed -n '2,/^set -u/{/^set -u/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
+  *) echo "usage: kawa-notes   (Super+N: your notes, ~/notes; tab: the next one)" >&2; exit 2 ;;
+esac

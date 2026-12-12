@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+# kawa-display — every enabled output → its preferred resolution at the highest refresh
+# rate ≤ MONITOR_HZ (login, theme.sh). Screens going dark when idle is not done here but
+# with wlopm (output power), which leaves the outputs — and the windows on them — in place.
+#
+#   kawa-display             set the modes (an output already there is left alone: no flicker)
+#   kawa-display --hotplug   a monitor came (plugged in, or back after a DisplayPort monitor
+#                            slept and dropped off the cable): dwl starts it at its preferred
+#                            mode, often 60 Hz, and the wallpaper is not drawn for its size —
+#                            so the modes as above, then the wallpaper again, and the
+#                            brightness keys reach it too — and a bar stuck tearing down the one
+#                            before it ended, so that a new one comes for this monitor
+#   kawa-display --vrr       FreeSync as the graphics card has it now, from DRM itself (not
+#                            dwl's word, not wlr-randr's): a line a connected screen —
+#                            NAME<tab>CAPABLE<tab>NOW — CAPABLE yes when the connector's
+#                            vrr_capable is 1 (the monitor offers it: on in its own menu, over
+#                            a cable and port that carry it), NOW on when its CRTC's
+#                            VRR_ENABLED is 1 (the refresh follows the frames this moment).
+#                            Read through the card node's ioctls (python: no root, no master);
+#                            exit 1 when no screen could be read
+#   kawa-display --monitor   the monitor's own menu, as ~/.config/fedokawaii/monitor.conf has it
+#                            for this model (login, wake, --hotplug): each code read first and
+#                            written only when it differs, then read back; one journal line for
+#                            what moved, none when nothing did. Then the level the monitor really
+#                            has goes to the bar (kawa-brightness --reread: its own buttons may
+#                            have moved it). Slow, so always in the background
+#
+# Parses wlr-randr's text output:   NAME "desc" / "  Enabled: yes" / "    2560x1440 px, 119.998001 Hz (preferred)"
+# Exit status: 0 done · 1 could not (no compositor to ask, or a mode refused) · 2 misuse.
+set -u
+case ${1:-} in
+  ""|--hotplug|--vrr|--monitor) ;;
+  -h|--help) sed -n '2,/^set -u/{/^set -u/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
+  *) echo "usage: kawa-display [--hotplug | --vrr | --monitor] (kawa-display --help)" >&2; exit 2 ;;
+esac
+if [[ ${1:-} == --vrr ]]; then
+  exec python3 -I - "${KAWA_DRM_SYS:-/sys/class/drm}" <<'PY'
+import array, fcntl, os, struct, sys
+# (drm.h / drm_mode.h: the ioctl numbers and structs, x86-64 layout)
+SET_CLIENT_CAP, OBJ_GETPROPERTIES, GETPROPERTY = 0x4010640D, 0xC02064B9, 0xC04064AA
+OBJ_CONNECTOR, OBJ_CRTC, CAP_ATOMIC = 0xC0C0C0C0, 0xCCCCCCCC, 3
+def props(fd, obj, kind):
+    b = bytearray(struct.pack("=QQIII4x", 0, 0, 0, obj, kind))
+    fcntl.ioctl(fd, OBJ_GETPROPERTIES, b, True)
+    n = struct.unpack_from("=QQI", b)[2]
+    ids, vals = array.array("I", [0] * n), array.array("Q", [0] * n)
+    b = bytearray(struct.pack("=QQIII4x", ids.buffer_info()[0], vals.buffer_info()[0], n, obj, kind))
+    fcntl.ioctl(fd, OBJ_GETPROPERTIES, b, True)
+    out = {}
+    for pid, v in zip(ids, vals):
+        p = bytearray(struct.pack("=QQII32sII", 0, 0, pid, 0, b"", 0, 0))
+        fcntl.ioctl(fd, GETPROPERTY, p, True)
+        out[struct.unpack_from("=32s", p, 24)[0].split(b"\0")[0].decode()] = v
+    return out
+sysd, seen, fds = sys.argv[1], 0, {}
+try:
+    entries = sorted(os.listdir(sysd))
+except OSError as err:
+    sys.exit(f"kawa-display: no DRM here ({err})")
+for e in entries:
+    card, _, name = e.partition("-")
+    if not name or not card.startswith("card"):
+        continue
+    try:
+        if open(f"{sysd}/{e}/status").read().strip() != "connected":
+            continue
+        cid = int(open(f"{sysd}/{e}/connector_id").read())
+        if card not in fds:
+            fds[card] = os.open(f"/dev/dri/{card}", os.O_RDWR | os.O_CLOEXEC)
+            fcntl.ioctl(fds[card], SET_CLIENT_CAP, struct.pack("=QQ", CAP_ATOMIC, 1))   # (CRTC_ID shows only to an atomic client)
+        c = props(fds[card], cid, OBJ_CONNECTOR)
+        now = props(fds[card], c["CRTC_ID"], OBJ_CRTC).get("VRR_ENABLED", 0) if c.get("CRTC_ID") else 0
+    except (OSError, KeyError, ValueError) as err:
+        print(f"kawa-display: {e}: {err}", file=sys.stderr)
+        continue
+    print(f"{name}\t{'yes' if c.get('vrr_capable') else 'no'}\t{'on' if now else 'off'}")
+    seen += 1
+sys.exit(0 if seen else 1)
+PY
+fi
+if [[ ${1:-} == --monitor ]]; then
+  conf=$HOME/.config/fedokawaii/monitor.conf sys=${KAWA_SYSFS:-/sys}
+  [[ -r $conf ]] || exit 0
+  # (one DDC/CI conversation at a time, as kawa-brightness has it; a step of its waits a moment)
+  exec 9>"${XDG_RUNTIME_DIR:?}/kawa-ddc.lock"
+  flock -w 20 9 || exit 1
+  # model CONNECTOR — "GSM5CDD": the maker's three letters and the product, from its EDID
+  model() {
+    local hi lo p0 p1 m L
+    read -r hi lo p0 p1 < <(od -An -tu1 -j8 -N4 "$1/edid" 2>/dev/null)
+    [[ -n ${p1:-} ]] || return 1
+    m=$((hi * 256 + lo)) L=ABCDEFGHIJKLMNOPQRSTUVWXYZ
+    printf '%s%s%s%02X%02X\n' "${L:$(((m >> 10 & 31) - 1)):1}" "${L:$(((m >> 5 & 31) - 1)):1}" "${L:$(((m & 31) - 1)):1}" "$p1" "$p0"
+  }
+  # value BUS CODE — what the monitor has now, from ddcutil's terse line: "x0b" or "70"
+  value() {
+    local line vcp code kind v
+    line=$(ddcutil --bus "$1" --skip-ddc-checks getvcp "$2" --terse 2>/dev/null) || return 1
+    read -r vcp code kind v _ <<<"$line"
+    [[ $vcp == VCP && ${code^^} == "${2^^}" && $kind == @(C|SNC) && -n $v ]] && echo "$v"
+  }
+  moved=()
+  for c in "$sys"/class/drm/card*-*; do
+    [[ -r $c/status && $(<"$c/status") == connected && -e $c/ddc ]] || continue
+    bus=$(readlink "$c/ddc"); bus=${bus##*i2c-}
+    [[ $bus =~ ^[0-9]+$ ]] || continue
+    id=$(model "$c") || continue
+    # MODEL CODE WRITE [READS] — READS: what it answers once it has it, when not what was written
+    while read -r m code want reads; do
+      [[ $m == "$id" && -n ${want:-} ]] || continue
+      reads=${reads:-$want} now=""
+      for _ in 1 2 3 4; do               # (a monitor just woken answers after a moment)
+        now=$(value "$bus" "$code") && break
+        sleep 1
+      done
+      [[ -n $now ]] || { moved+=("$id $code: no answer"); continue; }
+      [[ ${now,,} == "${reads,,}" ]] && continue
+      ddcutil --bus "$bus" --skip-ddc-checks setvcp "$code" "$want" --noverify >/dev/null 2>&1
+      sleep 0.5
+      got=$(value "$bus" "$code")
+      moved+=("$id $code: $now → ${got:-no answer}$([[ ${got,,} == "${reads,,}" ]] || echo ", wanted $reads")")
+    done <"$conf"
+  done
+  exec 9>&-
+  if ((${#moved[@]})); then
+    printf -v line '%s · ' "${moved[@]}"
+    logger -t kawa-display -- "monitor's menu: ${line% · }"
+  fi
+  kawa-brightness --reread </dev/null >/dev/null 2>&1
+  exit 0
+fi
+MONITOR_HZ=144
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/env"
+[[ $MONITOR_HZ =~ ^[0-9]+$ ]] || MONITOR_HZ=144   # (an env from an older install, or a typo)
+
+plan() {
+  local heads
+  heads=$(wlr-randr) || return 1
+  # LC_ALL=C: "143.973007" read and written with a point in any locale (an awk that follows
+  # LC_NUMERIC, like mawk, reads it as 143 in Turkish or German)
+  LC_ALL=C awk -v want="$MONITOR_HZ" '
+    function flush() {
+      if (out == "" || !enabled) return
+      res = pref != "" ? pref : big
+      best = 0
+      for (i = 1; i <= n; i++) if (r[i] == res && hz[i] <= want + 0.5 && hz[i] > best) best = hz[i]
+      if (best > 0 && !(res == cres && best == chz)) printf "%s %s@%.6fHz\n", out, res, best
+    }
+    /^[^ ]/ { flush(); out = $1; enabled = 0; n = 0; pref = ""; big = ""; area = 0; cres = ""; chz = 0; next }
+    /^  Enabled: yes/ { enabled = 1 }
+    /^    [0-9]+x[0-9]+ px, [0-9.]+ Hz/ {
+      n++; r[n] = $1; hz[n] = $3 + 0
+      split($1, d, "x"); if (d[1] * d[2] > area) { area = d[1] * d[2]; big = $1 }
+      if ($0 ~ /preferred/) pref = $1
+      if ($0 ~ /current/) { cres = $1; chz = $3 + 0 }      # already there: no modeset flicker
+    }
+    END { flush() }' <<<"$heads"
+}
+
+modes() {   # every output to its mode; fails when wlr-randr cannot be asked, or refuses one
+  local todo o m r=0
+  todo=$(plan) || return 1
+  while read -r o m; do
+    [[ -n $o ]] && { wlr-randr --output "$o" --mode "$m" || r=1; }
+  done <<<"$todo"
+  return "$r"
+}
+
+if [[ ${1:-} != --hotplug ]]; then modes; exit; fi
+
+# A monitor gone (its button, or every VT switch: wlroots destroys the outputs of a paused session) makes
+# waybar end that bar: it cancels and joins each module's thread (0.15: SleeperThread::stop, pthread_cancel),
+# and now and then a thread being cancelled never gets the allocator's lock back, and the join never returns:
+# one output cycle in about twenty-five here, more on a busy desktop (tools/regress/bar-cycles.sh; a stack of it
+# in the ledger). The process lives on, deaf, and the monitor that came has no bar. Its main thread waiting
+# on a lock this long is that, nothing else (it lives in poll): ended, and the session's keep starts it anew.
+PROC=${KAWA_PROC:-/proc}
+bar_unstuck() {
+  local b i
+  for b in $(pgrep -xu "$UID" waybar); do
+    grep -qzx "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-}" "$PROC/$b/environ" 2>/dev/null || continue   # (ours: a test's has its own)
+    for i in 1 2 3; do
+      [[ $(<"$PROC/$b/wchan") == futex* ]] 2>/dev/null || continue 2
+      ((i < 3)) && sleep 0.3
+    done
+    logger -t kawa-display -- "the bar was stuck ending a monitor's modules: started anew" 2>/dev/null
+    kill -KILL "$b" 2>/dev/null
+  done
+  return 0
+}
+bar_unstuck
+
+# --hotplug: monitors come back together (two screens waking) and each one calls this. The
+# first to take the lock does the work, a second after it settles; one that arrives while it
+# runs leaves a mark instead, and the work is done once more for it.
+run=${XDG_RUNTIME_DIR:?} mark=$XDG_RUNTIME_DIR/kawa-display.again
+: >"$mark"
+while [[ -e $mark ]]; do
+  exec 9>"$run/kawa-display.lock"
+  flock -n 9 || exit 0
+  while [[ -e $mark ]]; do
+    rm -f "$mark"
+    sleep 1
+    modes
+    rm -f "$run/kawa-ddc-buses"                 # (brightness: the monitors asked again, this one too)
+    kawa-wallpaper --restore </dev/null >/dev/null 2>&1 9>&-
+    setsid -f "$0" --monitor </dev/null >/dev/null 2>&1 9>&-
+  done
+  exec 9>&-
+done

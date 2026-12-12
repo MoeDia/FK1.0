@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# kawa-power — Super+Shift+E: lock, sleep / restart, shut down. A menu of its own in the family
+# (docs/design-system.md §3; the design of 17 Nov 2026): a row each, the one under the cursor on its band;
+# restart and shut down ask for a second press, in their own row, never an accidental power-off.
+# Esc cancels (--help: this text). Log out: Super+Ctrl+Shift+Q.
+#   kawa-power         the menu
+#   kawa-power sleep   locked, then asleep, with no menu (a keyboard's Sleep key)
+# A choice the system refuses (another user logged in, something inhibiting it, no password
+# agent for polkit) says why in a notice, and exits 1. A sleep, and what became of it, goes
+# to the journal too (journalctl -t kawa-power; the lock's own lines: -t kawa-lock).
+set -u
+# (the icons first: a sleep that is refused says so with the power icon too)
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/icons.sh"
+say() { logger -t kawa-power -- "$*" 2>/dev/null; }
+# act WHAT SYSTEMCTL-VERB — logind's answer, when it says no, as a notice (its first line)
+act() {
+  local err
+  err=$(systemctl "$2" 2>&1 >/dev/null) && return 0
+  err=${err%%$'\n'*}
+  notify-send -a desktop -u critical -- "$ICON_POWER  power" "could not $1${err:+ — $err}"
+  say "could not $1${err:+ — $err}"
+  return 1
+}
+# sleep_now — asleep at once, never unlocked: the screens go black and the lock comes up on
+# them (kawa-lock --now: it returns once every screen is locked), then the suspend — nothing
+# of the lock shows before the sleep, and it is there when the screens come back. (swayidle's
+# after-resume lights them as the machine wakes — kawa-lock --resumed; a sleep the system
+# refuses lights them at once.)
+sleep_now() {
+  say "sleep requested"
+  kawa-lock --now || { kawa-lock --screens on; say "not locked — no sleep"; exit 1; }
+  act sleep suspend || { kawa-lock --screens on; exit 1; }
+  say "sleep asked of the system"
+}
+case ${1:-} in
+  "") ;;
+  sleep) sleep_now; exit ;;                       # (a keyboard's Sleep key)
+  -h|--help) sed -n '2,/^set -u/{/^set -u/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
+  *) echo "usage: kawa-power [sleep]" >&2; exit 2 ;;
+esac
+# the menu (kawa-menu --family, the panel's line format: v9-spec 4, S171): lock, sleep / restart, shut down —
+# a row each with its sign and its own letter, two groups; restart and shut down say "again to …" at the
+# first press and do it at the second. It opens on lock. No dim behind it, no foot. (Log out is not here:
+# its key, Super+Ctrl+Shift+Q.)
+rows=()
+line() { local IFS=$'\t'; rows+=("$*"); }
+line row "$ICON_SIGN_LOCK_BAR" lock "" "" l
+line row "$ICON_SIGN_NIGHT_BAR" sleep "" "" s
+line ""
+line row "$ICON_SIGN_RESTART_BAR" restart "" "" r "again to restart"
+line row "$ICON_SIGN_POWER_BAR" "shut down" "" "" d "again to shut down"
+
+i=$(printf '%s\n' "${rows[@]}" | kawa-menu --index --family) || exit 0
+case $i in
+  0) exec kawa-lock --sleep ;;                     # (still locked 90 s later: sleep)
+  1) sleep_now ;;
+  3) act restart reboot ;;
+  4) act "shut down" poweroff ;;
+esac

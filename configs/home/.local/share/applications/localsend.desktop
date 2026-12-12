@@ -1,0 +1,16 @@
+[Desktop Entry]
+# LocalSend (lib/upstream.sh: its pinned release, kept whole in ~/.local/share/localsend):
+# files to and from a phone or another computer on the same network, no account, no cloud.
+# Its ports are open in the firewall (setup.sh); the phone needs the LocalSend app too.
+# Its icon: LocalSend's own, from its release (by its path: the release puts nothing into
+# the icon folders).
+Type=Application
+Name=LocalSend
+GenericName=Send files nearby
+Comment=Files to and from a phone or another computer on this network
+Icon=@HOME@/.local/share/localsend/data/flutter_assets/assets/img/logo-256.png
+TryExec=@HOME@/.local/bin/localsend
+Exec=@HOME@/.local/bin/localsend
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=localsend;airdrop;send;share;phone;transfer;nearby;

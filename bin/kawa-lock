@@ -1,0 +1,170 @@
+#!/usr/bin/env bash
+# kawa-lock — locks the screen (Super+Escape, before sleep, the power menu) with gtklock: the
+# mood's scene (by the clock: light from sunrise to sunset where the PC is, else dark — kawa-sun) on every screen, at whole pixels (design-system §9) — design LOCK4:
+# the desk's one colour, a box in the middle, a square in it for each character you type. No date, no time, no
+# words, no keys. A wrong password: its squares in the accent, still, until the next key (S225.18).
+# The scene and its marks are kawa-lockmod's (src/kawa-lockmod), drawn from
+# ~/.local/share/fedokawaii/<mood>/lock-ground.png, lock-box.png, lock-dot.png, lock-caret.png and his card's two sides, lock-card-back.png and lock-card-face.png (tools/build-lock4.py; S239);
+# gtklock's own line takes the keys, unseen (~/.config/fedokawaii/lock.ui, current/gtklock.css).
+#
+# `kawa-lock --sleep` (Super+Escape, the power menu's "lock"): a lock you asked for — still
+# locked 90 seconds later, the computer sleeps (unlock before then and it stays awake). That
+# is the only way it sleeps by itself: away, nothing sleeps — the screensaver and the lock
+# behind it after 15 minutes, the screens dark after 30 (kawa-idle; never while something plays).
+# (KAWA_LOCK_SLEEP=SECONDS in its environment sets another wait, 0 none: the tests use it.)
+# `kawa-lock --now` (the power menu's sleep, the Sleep key, and swayidle right before every
+# sleep): the screens go dark first, then the same lock comes up on them — so a sleep shows no
+# lock for a moment: the screens just go black, and the lock is there when they come back.
+# Both return only once the screens are locked.
+#
+# The screens, dark or lit (`--screens off|on`: wlopm, and a note of it in
+# $XDG_RUNTIME_DIR/kawa-screens — "off", or "on" from the moment they came back). The lock
+# screen keeps them so (its module, kawa-lockmod: src/kawa-lockmod): nothing touched for 5 s
+# while it shows, the screens go dark; any key or move lights them straight onto it — the key
+# that lights screens dark for longer than 2 s only wakes, and after a sleep every key in the
+# first 2 s: the Enter that woke the computer is never taken for a password. An empty Enter is
+# never one either. `--resumed` (swayidle, as the machine wakes) lights the screens and notes
+# the wake ("resumed").
+#
+# The lock holds until your password, whatever happens meanwhile: gtklock runs under a
+# keeper (kawa-lock --keep, started here). Should gtklock stop without the password — a
+# crash, a screen that went away as the machine slept — the desktop stays locked (dwl keeps
+# its plain locked screen) and the keeper starts gtklock again at once. What happens goes to
+# the journal (journalctl -t kawa-lock): "lock up", "unlocked", "locker exited rc=N",
+# "screens off", "resumed — locked" (swayidle runs kawa-lock --resumed as the machine wakes).
+#
+# Exit: 0 locked (or it already was) · 1 it could not lock (gtklock missing, stopped, or it
+# did not lock within 10 s — said in a notice) — so `kawa-lock && systemctl suspend` never sleeps
+# unlocked.
+set -u
+case ${1:-} in -h|--help) sed -n '2,/^set -u/{/^set -u/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;; esac
+run=${XDG_RUNTIME_DIR:-/run/user/$UID}
+locked=$run/kawa-lock.locked     # there while the desktop is locked (gtklock's --lock-command)
+held=$run/kawa-lock.held         # the keeper's: held (flock) while it runs, its process id inside
+say() { logger -t kawa-lock -- "$*" 2>/dev/null; }
+keeping() { ! flock -n "$held" true 2>/dev/null; }   # the keeper runs: the desktop is locked
+
+# keep GTKLOCK-COMMAND… — the keeper: runs gtklock until it ends with the password (status 0).
+# gtklock gone any other way after it had locked, dwl keeps the desktop locked with no lock
+# screen on it: gtklock is started again at once (after a second, should it stop again within
+# a second), for as long as the desktop runs — after three quick stops in a row without its
+# module (-m): should the module be what fails, the lock is still gtklock's own plain line and
+# your password, never a desktop locked for good. One that stops before it ever locked ends the
+# keeper: kawa-lock says why.
+keep() {
+  # the unlock chime: two soft square-wave notes, 1 kHz then 2 kHz (8 bit, 8 kHz, a quarter of
+  # full swing: LK-2's Game Boy voice), drawn once into the runtime folder and played by pw-play
+  # at the system volume (a muted sink stays silent)
+  chime() {
+    local f=$run/kawa-unlock.wav lo="" hi="" data="" i n LC_ALL=C
+    if [[ ! -s $f ]]; then
+      for ((i = 0; i < 80; i++)); do lo+=$'\xa0\xa0\xa0\xa0\x60\x60\x60\x60'; done      # 1 kHz, 80 ms
+      for ((i = 0; i < 240; i++)); do hi+=$'\xa0\xa0\x60\x60'; done                    # 2 kHz, 120 ms
+      data=$lo$hi; n=${#data}
+      le32() { printf '\\x%02x\\x%02x\\x%02x\\x%02x' $(($1 & 255)) $(($1 >> 8 & 255)) $(($1 >> 16 & 255)) $(($1 >> 24 & 255)); }
+      # shellcheck disable=SC2059  # (the header's bytes are the format)
+      { printf "RIFF$(le32 $((36 + n)))WAVEfmt $(le32 16)\\x01\\x00\\x01\\x00$(le32 8000)$(le32 8000)\\x01\\x00\\x08\\x00data$(le32 "$n")"
+        printf '%s' "$data"; } >"$f.$$" && mv -f "$f.$$" "$f"
+    fi
+    pw-play "$f" >/dev/null 2>&1 &
+  }
+  exec 8>>"$held"
+  flock -n 8 || exit 0                               # (one keeper at a time)
+  echo "$$" >"$held"
+  local rc ever=0 t0 t1 quick=0 a cmd=("$@")
+  while :; do
+    read -r t0 _ </proc/uptime
+    "${cmd[@]}" </dev/null >/dev/null 2>&1 8>&-; rc=$?
+    read -r t1 _ </proc/uptime
+    [[ -e $locked ]] && ever=1
+    if ((rc == 0)); then rm -f "$locked"; kawa-rgb unlock 2>/dev/null; say "unlocked"; chime; exit 0; fi
+    if ((!ever)); then say "locker exited rc=$rc before it locked"; exit 1; fi
+    if ! pgrep -xu "$UID" dwl >/dev/null; then rm -f "$locked"; kawa-rgb unlock 2>/dev/null; say "locker exited rc=$rc — the desktop has ended"; exit 0; fi
+    say "locker exited rc=$rc — the desktop stays locked: started again"
+    if ((${t1%.*} - ${t0%.*} < 10)); then quick=$((quick + 1)); else quick=0; fi
+    if ((quick == 3)); then                          # (the command without -m and the module's path)
+      a=(); while (($#)); do [[ $1 == -m ]] && { shift 2; continue; }; a+=("$1"); shift; done
+      cmd=("${a[@]}"); set -- "${a[@]}"; say "three quick stops: started without its module (the plain lock)"
+    fi
+    ((${t1%.*} - ${t0%.*} >= 1)) || sleep 1
+  done
+}
+# screens off|on [NOTE] — every output dark (wlopm), or lit again; the note the lock screen
+# reads (written before they go dark, after they are lit: its wake guard never misses an edge)
+screens() {
+  if [[ $1 == off ]]; then
+    echo off >"$run/kawa-screens"; say "screens off"; wlopm --off '*'
+  elif err=$(wlopm --on '*' 2>&1); then
+    echo "${2:-on}" >"$run/kawa-screens"; say "screens ${2:-on}"
+    setsid -f kawa-display --monitor </dev/null >/dev/null 2>&1   # (the monitor's own menu, and its level to the bar)
+  else
+    touch -c "$run/kawa-screens"                # (still "off", noted anew: the lock's next input tries again)
+    say "screens on failed (wlopm: ${err//$'\n'/ })"; return 1
+  fi
+}
+case ${1:-} in
+  --up) : >"$locked"; kawa-rgb lock 2>/dev/null; say "lock up"; exit 0 ;;   # gtklock's --lock-command: every screen locked (the lights dim)
+  --screens) [[ ${2:-} == @(on|off) ]] || { echo "usage: kawa-lock --screens on|off" >&2; exit 2; }
+             screens "$2"; exit ;;
+  --resumed) screens on resumed
+             kawa-dwlstatus --wake 2>/dev/null   # (the bar: its clock waits a minute on a clock a sleep stopped)
+             if keeping; then say "resumed — locked"; else say "resumed — not locked"; fi; exit 0 ;;
+  --keep) shift; keep "$@" ;;
+esac
+
+# the lock's mood goes by the clock, not by the desktop's theme (S73): light from sunrise to
+# sunset where the PC is (/etc/fedokawaii/place), dark otherwise (kawa-sun, offline)
+THEME=$(kawa-sun 2>/dev/null) || THEME=dark
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/icons.sh" 2>/dev/null
+sleep_after=0
+case ${1:-} in
+  --now) shift; screens off ;;                       # (dark first: no lock shows before a sleep)
+  --sleep) sleep_after=90; [[ ${KAWA_LOCK_SLEEP:-} =~ ^[0-9]+$ ]] && sleep_after=$KAWA_LOCK_SLEEP; shift ;;
+esac
+fail() {
+  notify-send -a desktop -u critical -- "${ICON_LOCK:-}  could not lock the screen" "$1" 2>/dev/null
+  say "could not lock: $1"
+  echo "kawa-lock: $1" >&2; exit 1
+}
+# one at a time: a second press while the first is still starting (a double press, idle
+# firing as you press) waits for it, then finds the screen locked
+{ exec 9>"$run/kawa-lock.busy"; } 2>/dev/null && flock -w 10 9 2>/dev/null   # (exec … 2>/dev/null alone would silence the whole script)
+keeping && exit 0                                     # already locked
+command -v gtklock >/dev/null || fail "gtklock is not installed — fedokawaii repair puts it back"
+
+# The layout missing is no reason not to lock: the screen still locks, in gtklock's own plain
+# look, and a notice says what to repair (the one place a lesser way is taken — a sleep must
+# never find the screen unlocked)
+ui=$HOME/.config/fedokawaii/lock.ui layout=()
+if [[ -r $ui ]]; then layout=(-x "$ui")
+else notify-send -a desktop -u critical -- "${ICON_LOCK:-}  lock screen" "its layout is missing (~/.config/fedokawaii/lock.ui), so it locks plain — fedokawaii repair puts it back" 2>/dev/null; fi
+
+# the module (the scene, the wake guard: built from src/kawa-lockmod by theme.sh) — gone, the
+# screen still locks, plain, and a notice says what to repair
+mod=$HOME/.local/lib/fedokawaii/kawa-lockmod.so
+[[ -r $mod ]] || notify-send -a desktop -u critical -- "${ICON_LOCK:-}  lock screen" "its scene and wake guard are missing ($mod), so it locks plain — fedokawaii repair builds it again" 2>/dev/null
+
+rm -f "$locked"
+# gtklock, under its keeper (above); --lock-command marks the moment every screen is locked.
+# The module finds the mood's scene in KAWA_LOCK_ART; gtklock's two messages (seen only
+# without it) in the desktop's words (LANGUAGE=fk: the catalogue setup installs, art/gtklock.mo)
+setsid -f "$0" --keep env LANGUAGE=fk KAWA_LOCK_ART="$HOME/.local/share/fedokawaii/$THEME" \
+  gtklock -s "$HOME/.config/fedokawaii/themes/$THEME/gtklock.css" "${layout[@]}" -m "$mod" \
+  --lock-command "kawa-lock --up" </dev/null >/dev/null 2>&1 9>&-
+# (gone after a second without locking — it could not start: said at once, not after 10 s)
+for ((i = 0; i < 100; i++)); do
+  [[ -e $locked ]] && break
+  ((i >= 10)) && ! keeping && fail "gtklock stopped before it locked"
+  sleep 0.1
+done
+# (only this lock's own gtklock, its keeper's child: never another session's lock screen)
+[[ -e $locked ]] || { k=$(<"$held") 2>/dev/null; [[ $k =~ ^[0-9]+$ ]] && pkill -x -P "$k" gtklock; fail "gtklock did not lock within 10 s"; }
+exec 9>&-
+((sleep_after > 0)) || exit 0
+# the sleep after a lock you asked for: tied to this very lock (its keeper) — unlocked
+# before the time is up, nothing happens; a second lock later has its own count
+pid=$(<"$held") 2>/dev/null; [[ $pid =~ ^[0-9]+$ ]] || exit 0
+setsid -f bash -c 'for ((i = 0; i < $1; i++)); do sleep 1; kill -0 "$2" 2>/dev/null || exit 0; done
+  logger -t kawa-lock -- "still locked after $1 s: sleep" 2>/dev/null; systemctl suspend' _ "$sleep_after" "$pid" </dev/null >/dev/null 2>&1
+exit 0

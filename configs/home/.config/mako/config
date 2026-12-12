@@ -1,0 +1,120 @@
+# ~/.config/mako/config — the desktop's mako 1.11 (src/mako/mako.patch: setup.sh builds it; its
+# options stair-color, summary-icon-color and hanging-indent are not Fedora's mako's, which
+# would refuse this file). Apply: makoctl reload (fails loudly on a bad key)
+# Every notice is a panel of the design system (docs/design-system.md §4, §9): the surface in
+# the frame the bar and every window wear (S232) — a 1 px hairline round it, its corners too, the
+# stair in each corner, no shadow —; the pixel font at its one size, 14 px, on 20 px rows.
+# Critical ones get a vermilion bar inside the left hairline and stay.
+# "do not disturb" in quick settings switches to the mode at the end of this file.
+# colours, the title's row and the level display's look come from the current theme (the
+# vermilion bar of critical ones too); mako takes include only outside a [section]
+include=~/.config/fedokawaii/current/mako
+font=Sumi UI,Sumi Icons,JetBrainsMono Nerd Font,Noto Kufi Arabic 14px
+border-size=1
+border-radius=0
+# the panels' one spacing from frame to content (S232.2, kawa-panel's PAD_X 28, PAD_Y 20): 20 px
+# above and under, 28 at the sides — an app's picture stands there instead (two of the card's
+# 20 px rows high: max-icon-size), and the words a pad after it, its top on the title's row and
+# its foot on the first line's. A 29th on the left: the title's icon (12 px, its ink a pixel into
+# its advance) in the middle of a panel heading's 16 px icon column (ink x 31–42 from the
+# hairline), its words on that heading's name (x 53)
+padding=16,24,16,25
+# the body under the title's words, not under its icon (the icon's 13 px and 10 of air: 23)
+hanging-indent=23
+# 8 px from the screen's edge and below the bar: the windows' gap (dwl's gappx), so a notice
+# lines up with the windows and the dropdown menus to the pixel; as wide as the sound panel
+# (kawa-panel: 376 + 2 × (1 + 28) = 434), so the two make one column under the bar's right end. Outside the
+# surface (outer-margin, a layer-shell margin), so the surface is the frame, nothing more: dwl
+# hangs the rods of its unroll on it (margin=8 inside it hung them 8 px out on each side, x02);
+# the right hairline on x 1911, as a window's; 8 px between two notices
+margin=0,0,8,0
+outer-margin=8,8,0,0
+width=426
+# nine lines at most (2 of hairline, 40 of pad, 9 × 20: a critical notice's title, its words, one blank line and its key): a
+# longer notice keeps whole lines
+height=214
+default-timeout=5000
+layer=overlay
+max-icon-size=40
+# the same notice again (a job started twice, a drive plugged in again) folds into its card,
+# ×N beside the title; different notices from one app each keep a card of their own (mako
+# shows only a group's first member: folding them all would hide what the others say)
+group-by=app-name,summary,body
+# a click takes the card away at once — the whole card, ×N and all (a plain dismiss closes
+# only its first member, and the card stays for the next): a notice with a default action
+# (the drives') runs it instead, below
+on-button-left=dismiss-group
+on-button-right=dismiss-all
+# the notices that went by: kawa-hush counts and lists those held back during a screen share
+# or a game from here (the default keeps 5)
+max-history=50
+
+[urgency=low]
+default-timeout=3000
+
+[app-name=desktop]
+default-timeout=2500
+
+# the drives (kawa-drives): a drive that opened says so for 8 s, and a click opens its
+# files (the notice's default action, run and the card closed in the same moment); "safe to
+# unplug" and the rest close on a click.
+# A drive pulled out while open is critical: it stays until you have read it.
+[app-name=drives]
+default-timeout=8000
+on-button-left=invoke-default-action
+
+[app-name=drives urgency=critical]
+default-timeout=0
+
+# a finished download (kawa-downloads: a torrent, Firefox's): 8 s, and a click opens it — the
+# file under yazi's cursor
+[app-name=downloads]
+default-timeout=8000
+on-button-left=invoke-default-action
+
+# what only you can do (kawa-foryou: a cable to plug, a choice that is yours): critical, so
+# it stays; a click marks it done (its default action), a right click puts it away until the
+# next login
+[app-name=foryou]
+on-button-left=invoke-default-action
+
+# what was held back during a share (kawa-hush): "3 notices while you shared",
+# 8 s, and a click lists them
+[app-name=notices]
+default-timeout=8000
+on-button-left=invoke-default-action
+
+# a critical notice stays until you have read it, whichever app sent it ("the move to
+# Fedora … did not complete" comes from the desktop): after the apps' own times above, as
+# mako applies every section that matches, in order, and the last one wins
+[urgency=critical]
+default-timeout=0
+
+# udiskie's own notice of a drive that would not open: titled like the drives' notices (the
+# theme's part), without udiskie's picture — and when closing a drive failed, none at all:
+# kawa-drives' eject says it, and which of your programs still uses the drive (a switch-off
+# or media eject refused after the drive closed: it is safe to unplug all the same)
+[app-name=udiskie]
+icons=0
+
+[app-name=udiskie body~="^failed to (unmount|lock|detach|eject) "]
+invisible=1
+
+# (hidden notices are not folded into a shown one: a critical card would count them, ×N)
+[mode=do-not-disturb]
+invisible=1
+group-by=none
+
+# critical messages still show while not disturbed (the level of a key you press is the panel's,
+# not a notice: kawa-osd)
+[mode=do-not-disturb urgency=critical]
+invisible=0
+
+# while a screen is shared (kawa-hush, run by the screen-sharing portal: see
+# ~/.config/xdg-desktop-portal-wlr/config): the same rules, so nothing private shows on it
+[mode=sharing]
+invisible=1
+group-by=none
+
+[mode=sharing urgency=critical]
+invisible=0

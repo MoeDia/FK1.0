@@ -1,0 +1,83 @@
+── launch ─────────────────────────────────────────────────────────
+Super+Return            terminal (foot)
+Super+Space             launcher
+Super+B                 browser (Firefox)
+Super+E                 files (yazi)
+Super+X                 quick settings (also the arrow at the bar's right end)
+Super+A                 sound panel
+Super+C                 calendar (also click the date)
+Super+/                 this help
+Super+W                 wallpaper picker: one slot, ← → change it in place
+Super+Shift+W           dark / light theme (also in quick settings)
+Super+V                 clipboard history: text and pictures (again: close)
+Super+Z                 shrink or convert what you copied
+Super+D                 archives and PDFs: unpack, pack, merge, sign
+Super+N                 notes (again: close; tab: the next note; ctrl+n: a new one)
+Super+Shift+N           clear the notices
+Super+U                 the system: update, undo, learn, typing, chess (again: close)
+Super+Shift+U           change the desktop, part by part
+Super+Escape            lock screen (then sleep after 90 s)
+Super+Shift+E           power: lock, sleep, restart, shut down
+Sleep                   locked first, then asleep
+── screenshots (clipboard + ~/captures) ───────────────────────────
+Print                   region
+Shift+Print             full screen
+Super+Print             region → annotate (Enter copies)
+Super+Shift+Print       region → its text (OCR: English, Arabic)
+Super+Shift+S           region (no Print key)
+Super+Shift+F           full screen (no Print key)
+Super+Shift+A           region → annotate (no Print key)
+Super+Shift+X           region → its text (no Print key)
+Super+Shift+R           record the screen (again: stop) → ~/captures
+Super+Shift+P           pause the recording (again: 3, 2, 1 on the bar, on)
+── windows ────────────────────────────────────────────────────────
+Super+Q                 close window
+Super+J / K             focus next / previous
+Super+H / L             spiral: the first window narrower / wider
+Super+Shift+Return      move window to the first (largest) place
+Super+F                 fullscreen
+Super+Shift+Space       float / unfloat (or Super+middle-click)
+Super+drag / right-drag move / resize
+Super+S                 layout: golden spiral (the default)
+Super+T                 layout: columns, left to right
+Super+Y                 layout: floating
+Super+Shift+T           the tiling layout used before
+── workspaces ─────────────────────────────────────────────────────
+Super+1…3               go to workspace (or click it in the bar)
+Super+Shift+1…3         send window to workspace
+Super+Ctrl+1…3          also show workspace
+Super+Ctrl+Shift+1…3    also show the window on workspace
+Super+Tab               previous workspace
+Super+0                 all workspaces at once
+Super+Shift+0           the window on every workspace
+Super+, / .             focus monitor left / right
+Super+Shift+, / .       send window to monitor
+── sound, music, monitor ──────────────────────────────────────────
+Volume · Mute · Mic     media keys, with a level display
+Play · Next · Prev      media keys (or click the song in the bar)
+Super+scroll            volume ±2 %
+Super+] / Super+[       monitor brightness up / down (DDC/CI)
+Brightness              the same, on a keyboard that has the keys
+Alt+Shift               keyboard layout: us / ar (shown in the bar)
+── terminal (foot + bash) ─────────────────────────────────────────
+Ctrl+Shift+N            new terminal in this folder
+Ctrl+Shift+Z / X        jump to previous / next prompt
+Ctrl+Shift+G            last command's output → neovim
+Ctrl+Shift+R            search scrollback
+Ctrl+Shift+O            open a URL on screen
+Ctrl+Shift+Y            copy a hash, IP or path on screen
+Ctrl+Shift+C / V        copy / paste (selecting also copies)
+→ or End                take the grey suggestion (Ctrl+→: a word)
+Tab                     complete; several: a menu (arrows move)
+Up / Down               history matching what you typed
+Ctrl+R                  search the whole history (fzf)
+Ctrl+T · Alt+C          insert a path · go into a folder (fzf)
+cd NAME                 jump to a folder you use (zoxide)
+── drives: USB sticks, disks, SD cards ────────────────────────────
+plug one in             it opens; click its notice for its files
+the bar's drive mark    open or eject a drive (quick settings too)
+eject first             unplug once it says "safe to unplug"
+── session ────────────────────────────────────────────────────────
+Super+Ctrl+R            refresh the desktop (no window of yours is touched)
+Super+Ctrl+Shift+Q      log out, no menu
+Ctrl+Alt+F2…F6          text consoles (Ctrl+Alt+F1: back here)

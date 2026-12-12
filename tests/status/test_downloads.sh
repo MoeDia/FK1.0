@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# tests/status/test_downloads.sh — kawa-downloads, the downloads centre: what it finds of each
+# source (Torrents' list, any job's, the browser's .part files and what it says of their size,
+# a download tool's file in a terminal),
+# the bar's mark, the menu and what a click on it opens, the one notice of a finished
+# download, and the watcher: woken by the kernel as a download starts or ends, quiet between.
+. "$(dirname "$0")/lib.sh"
+D=$HOME/downloads B=$HOME/.config
+world() {
+  sandbox
+  D=$HOME/downloads B=$HOME/.config
+  mkdir -p "$D"; rm -f "${XDG_RUNTIME_DIR:-/nonexistent}"/kawa-downloads/browser.*
+  stub kawa-term; stub xdg-open; stub kawa-menu
+}
+dl() {   # dl NAME DONE TOTAL — a download with a known total under way (a job's list under the name "browser": the mark and the menu take every source alike)
+  mkdir -p "$XDG_RUNTIME_DIR/kawa-downloads"
+  printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$D/$1" >"$XDG_RUNTIME_DIR/kawa-downloads/browser.$$"
+}
+torrent_list() {   # torrent_list PID LINE… — Torrents' list, as its engine writes it
+  mkdir -p "$XDG_RUNTIME_DIR/kawa-downloads"; local p=$1; shift
+  printf '%s\n' "$@" >"$XDG_RUNTIME_DIR/kawa-downloads/torrent.$p"
+}
+mark() { kawa-downloads bar; }
+
+# ── the sources ──────────────────────────────────────────────────────────────────────────
+case_ "nothing downloading: an empty list, the mark hidden"
+world; eq "$(kawa-downloads list)" ""; eq "$(mark)" '{"text":""}'
+
+case_ "Torrents: its engine's list (its pid alive); one left by an engine gone is taken away"
+world; sleep 600 & live=$!; on_exit "kill $live 2>/dev/null"
+torrent_list "$live" $'Big Buck Bunny\t250\t1000\t'"$D/Big Buck Bunny"
+torrent_list 999999 $'stale\t1\t2\t/x'
+eq "$(kawa-downloads list)" $'torrent\tBig Buck Bunny\t250\t1000\t'"$D/Big Buck Bunny"
+[[ ! -e $XDG_RUNTIME_DIR/kawa-downloads/torrent.999999 ]] && _ok || _no "a gone engine's list stayed"
+
+case_ "the browser: a .part in ~/downloads — what has come is its size, no total (Firefox says none)"
+world; head -c 300 /dev/zero >"$D/film.mkv.part"; head -c 50 /dev/zero >"$D/Unconfirmed 1234.part"
+eq "$(kawa-downloads list | sort)" "browser	Unconfirmed 1234	50	0	$D/Unconfirmed 1234
+browser	film.mkv	300	0	$D/film.mkv"
+
+case_ "a download tool in a terminal: the file it writes (of yours, open for writing), past 1 MB; how much will come is its own: no total; a part's name without .part"
+world
+fake_tool() {   # fake_tool NAME FILE BYTES — a process of that name writing FILE
+  mkdir -p "$TMP/tools"; printf '#!/bin/bash\nexec 3>"$1"; head -c "$2" /dev/zero >&3; while :; do sleep 1; done\n' >"$TMP/tools/$1"; chmod +x "$TMP/tools/$1"
+  "$TMP/tools/$1" "$2" "$3" & TOOL=$!; on_exit "kill $TOOL 2>/dev/null"
+  local i; for ((i = 0; i < 100; i++)); do (($(stat -c %s "$2" 2>/dev/null || echo 0) >= $3)) && break; sleep 0.1; done; sleep 0.1
+}
+fake_tool curl "$HOME/big.iso" 2000000
+eq "$(kawa-downloads list)" $'curl\tbig.iso\t2000000\t0\t'"$HOME/big.iso"
+kill "$TOOL"; wait "$TOOL" 2>/dev/null
+fake_tool yt-dlp "$HOME/film.mp4.part" 1500000
+eq "$(kawa-downloads list)" $'yt-dlp\tfilm.mp4\t1500000\t0\t'"$HOME/film.mp4"
+kill "$TOOL"; wait "$TOOL" 2>/dev/null
+case_ "…under 1 MB (a page, an API's answer), under ~/.cache, in /tmp, a program of another name: none of it counts"
+fake_tool curl "$HOME/small.json" 1000; eq "$(kawa-downloads list)" ""; kill "$TOOL"; wait "$TOOL" 2>/dev/null
+mkdir -p "$HOME/.cache"; fake_tool wget "$HOME/.cache/x.bin" 2000000; eq "$(kawa-downloads list)" ""; kill "$TOOL"; wait "$TOOL" 2>/dev/null
+fake_tool curl "/tmp/kawa-test-$$.bin" 2000000; eq "$(kawa-downloads list)" ""; kill "$TOOL"; wait "$TOOL" 2>/dev/null; rm -f "/tmp/kawa-test-$$.bin"
+fake_tool rsync "$HOME/copy.iso" 2000000; eq "$(kawa-downloads list)" ""; kill "$TOOL"; wait "$TOOL" 2>/dev/null
+
+# ── the mark ─────────────────────────────────────────────────────────────────────────────
+case_ "the mark: the percent of all, bytes over bytes (no count, no sizes); the mark alone while no total is known; a job of any name counts"
+world; dl Hades 400 1600
+I=$(. "$HOME/.config/fedokawaii/icons.sh"; printf %s "$ICON_BAR_DL_0")   # (at rest: the arrow's first frame)
+eq "$(mark)" '{"text": "'"$I"'25%", "class": "downloading"}'
+: >"$D/a.part"
+out=$(mark); has "$out" "$I""25%"; lacks "$out" count
+sleep 600 & job=$!; on_exit "kill $job 2>/dev/null"; mkdir -p "$XDG_RUNTIME_DIR/kawa-downloads"
+printf 'a.zip\t1600\t1600\t/tmp/a.zip\n' >"$XDG_RUNTIME_DIR/kawa-downloads/pack.$job"
+has "$(mark)" "$I""62%"
+rm -f "$XDG_RUNTIME_DIR/kawa-downloads/pack.$job"; world; : >"$D/b.part"
+has "$(mark)" '"bare"'
+B=$(. "$HOME/.config/fedokawaii/icons.sh"; printf %s "$ICON_DL_0_BAR")   # (the sign alone)
+has "$(mark)" "\"text\": \"$B\"" "the mark alone: its bar twin"
+case_ "…lit while its menu is open (its button's marker, its pid alive)"
+sleep 600 & p=$!; on_exit "kill $p 2>/dev/null"; printf '%s kawa-downloads\n' "$p" >"$XDG_RUNTIME_DIR/kawa-drop.open"
+has "$(mark)" '"active"'
+printf '%s kawa-weather\n' "$p" >"$XDG_RUNTIME_DIR/kawa-drop.open"; lacks "$(mark)" '"active"' "another script's menu: not lit"
+rm -f "$XDG_RUNTIME_DIR/kawa-drop.open"
+
+case_ "one ink: no colour, no fill, nothing unseen in the mark at any percent (the design of 16 Nov 2026)"
+for b in 0 80 400 1200 1600; do world; dl Hades "$b" 1600; lacks "$(mark)" "<span" "$b of 1600"; done
+
+case_ "bar --follow (what the bar runs): while anything downloads the mark shows, still (S225.18: no frame drawn for its own sake), the percent beside it"
+world; dl Hades 400 1600
+. "$HOME/.config/fedokawaii/icons.sh"
+kawa-downloads bar --follow >"$TMP/follow" & f=$!; on_exit "kill $f 2>/dev/null"
+sleep 1.2
+eq "$(grep -c . "$TMP/follow")" 1 "one line, then nothing until the percent changes"
+has "$(head -n1 "$TMP/follow")" "$ICON_BAR_DL_0""25%" "the mark at rest, then the percent"
+case_ "…the files looked at every 2 s while one comes: the percent follows"
+dl Hades 800 1600; sleep 2.4
+has "$(tail -n1 "$TMP/follow")" '50%' "the new percent within 2 s"
+case_ "…idle: hidden, and asleep — not a line more, nothing done (a select on its fifo)"
+rm -f "$XDG_RUNTIME_DIR"/kawa-downloads/browser.*; sleep 2.4
+eq "$(tail -n1 "$TMP/follow")" '{"text":""}' "hidden"
+c1=$(grep -c . "$TMP/follow"); sleep 1.5; eq "$(grep -c . "$TMP/follow")" "$c1" "no line while idle"
+eq "$(awk '{print $3}' "/proc/$f/stat")" S "asleep (S)"
+case_ "…woken by kawa-dwlstatus (the watcher's poke, a menu's wake): a download that starts shows at once"
+w=$(ls "$XDG_RUNTIME_DIR"/kawa-bar.wake.* 2>/dev/null); eq "$w" "$XDG_RUNTIME_DIR/kawa-bar.wake.$f" "its fifo, named by its pid"
+dl Celeste 100 400; printf '\n' 1<>"$w"; sleep 0.4
+has "$(tail -n1 "$TMP/follow")" '25%' "shown within 0.4 s of the word"
+case_ "…lit as its menu opens (woken: kawa-panel wakes the bar's long-running modules)"
+sleep 600 & m=$!; on_exit "kill $m 2>/dev/null"; printf '%s kawa-downloads\n' "$m" >"$XDG_RUNTIME_DIR/kawa-drop.open"; printf '\n' 1<>"$w"; sleep 0.4
+has "$(tail -n1 "$TMP/follow")" '"active"'
+case_ "…ended (waybar stops it): its fifo taken away with it"
+kill "$f"; wait "$f" 2>/dev/null; [[ ! -e $w ]] && _ok || _no "the fifo left behind"
+rm -f "$XDG_RUNTIME_DIR/kawa-drop.open"
+
+# ── the menu ─────────────────────────────────────────────────────────────────────────────
+case_ "the menu: downloads under its arrow, a row each — its glyph, its name (a torrent's dots as spaces), how much of how much, the percent"
+world; . "$HOME/.config/fedokawaii/icons.sh"
+sleep 600 & live=$!; on_exit "kill $live 2>/dev/null"
+torrent_list "$live" $'Big.Buck.Bunny.2008.1080p\t2500000000\t5000000000\t'"$D/Big.Buck.Bunny.2008.1080p"
+dl Celeste 0 1200000000
+stub kawa-menu 'cat >"$TMP/menu.in"; echo 1'
+kawa-downloads; rows=$(cat "$TMP/menu.in")
+eq "$rows" "part	@arrow-down	downloads
+row	@globe	Celeste	0 B of 1.2 GB	0%
+row	@magnet	Big Buck Bunny 2008 1080p	2.5 GB of 5.0 GB	50%
+row	@magnet	torrents			t"
+called '^kawa-menu --drop --index --select 1$'
+case_ "…a click on a torrent: its folder in yazi (the file under the cursor once it is there)"
+stub kawa-menu 'cat >/dev/null; echo 2'; reset_calls; kawa-downloads
+called "^kawa-term yazi $D\$"
+: >"$D/Big.Buck.Bunny.2008.1080p"; reset_calls; kawa-downloads; called "^kawa-term yazi $D/Big.Buck.Bunny.2008.1080p\$"
+case_ "…on a browser download: where it lands (its folder, until the file has its own name)"
+reset_calls; stub kawa-menu 'cat >/dev/null; echo 1'; kawa-downloads; called "^kawa-term yazi $D\$"; not_called '^xdg-open'
+case_ "…the foot's torrents: a window of its own"
+stub kawa-torrents; stub kawa-menu 'cat >/dev/null; echo 3'; kawa-downloads; called '^kawa-torrents --open$'
+case_ "…no torrents key while that window is open (it holds the lock on kawa-torrents.window)"
+exec 8>"$XDG_RUNTIME_DIR/kawa-torrents.window"; flock -n 8
+stub kawa-menu 'cat >"$TMP/menu.in"'; kawa-downloads; lacks "$(cat "$TMP/menu.in")" "torrents"; exec 8>&-
+case_ "…nothing downloading: one quiet line (the heading with \"none\" at its end, S246.4), and nothing to put the cursor on"
+world; stub kawa-menu 'cat >"$TMP/menu.in"'; kawa-downloads
+eq "$(sed -n 1p "$TMP/menu.in")" "part	@arrow-down	downloads	none"; lacks "$(cat "$TMP/menu.in")" "off"; called '^kawa-menu --drop --index$'
+case_ "…dismissed: nothing opens"
+not_called '^kawa-term'; not_called '^xdg-open'
+
+# ── the notice ───────────────────────────────────────────────────────────────────────────
+case_ "a name in the menu: a torrent's dots and underscores as spaces — a version's dots and a file's type kept —, any other download's name as its file has it; cut within 30 columns at a word, or at - _ . in a name without spaces (never …)"
+world; . "$HOME/.config/fedokawaii/icons.sh"
+sleep 600 & live=$!; on_exit "kill $live 2>/dev/null"
+torrent_list "$live" $'ubuntu-24.04.1-desktop-amd64.iso\t1\t2\t'"$D" $'Album.Name.5.1.FLAC\t1\t2\t'"$D" $'The.Seven.Samurai.1954.1080p.BluRay.x264\t1\t2\t'"$D"
+printf '%s\t1\t2\t%s\n' photos-2026.tar.zst "$D" a_very_long_file_name_without_any_spaces_at_all.pdf "$D" >"$XDG_RUNTIME_DIR/kawa-downloads/pack.$live"
+stub kawa-menu 'cat >"$TMP/menu.in"; echo 0'
+kawa-downloads; names=$(awk -F'\t' '$1 == "row" && $3 != "torrents" { print $3 }' "$TMP/menu.in" | sort)
+eq "$names" "$(printf '%s\n' "Album Name 5.1.FLAC" "The Seven Samurai 1954 1080p" a_very_long_file_name_without photos-2026.tar.zst ubuntu-24.04.1-desktop-amd64 | sort)"
+case_ "what Torrents' engine left for the desktop: each said, each taken away, nothing else in that folder touched"
+world; sleep 600 & live=$!; on_exit "kill $live 2>/dev/null"
+mkdir -p "$XDG_RUNTIME_DIR/kawa-downloads"; R=$XDG_RUNTIME_DIR/kawa-downloads
+printf 'finished\tA Film\t1500000000\t%s\n' "$D/A Film" >"$R/said.$live.1"; printf 'failed\tAnother\tno space left on device\n' >"$R/said.$live.2"
+printf 'finished\thalf' >"$R/said.$live.3.new"; printf 'x\t1\t2\t%s\n' "$D" >"$R/pack.$live"
+stub kawa-dwlstatus
+. "$HOME/.config/fedokawaii/icons.sh"; ( timeout 3 kawa-downloads watch ) >/dev/null 2>&1
+/bin/sleep 0.3
+[[ ! -e $R/said.$live.1 && ! -e $R/said.$live.2 ]] && _ok || _no "left there"
+[[ -e $R/said.$live.3.new && -e $R/pack.$live ]] && _ok || _no "something else taken"
+called "notify-send -a downloads -A default=open -- $ICON_DOWNLOAD  A Film torrent · 1.5 GB · click to open it"
+called "notify-send -a downloads -u critical -- $ICON_DOWNLOAD  Another no space left on device"
+case_ "a download that cannot go on: a critical notice, its name and what went wrong"
+world; . "$HOME/.config/fedokawaii/icons.sh"; kawa-downloads failed "A Film" "no space left on device"
+called "^notify-send -a downloads -u critical -- $ICON_DOWNLOAD  A Film no space left on device$"
+case_ "a finished download's notice: its name, then SOURCE · SIZE · click to open it; a click opens it"
+world; : >"$D/film.mkv"; stub notify-send 'echo default'
+kawa-downloads notice browser film.mkv 1500000000 "$D/film.mkv"
+called "^notify-send -a downloads -A default=open -- $ICON_DOWNLOAD  film.mkv browser · 1.5 GB · click to open it$"
+called "^kawa-term yazi $D/film.mkv\$"
+case_ "…closed unclicked: nothing opens"
+world; stub notify-send; kawa-downloads notice curl celeste.iso 0 "$D/celeste.iso"; not_called '^kawa-term'
+called "^notify-send -a downloads -A default=open -- $ICON_DOWNLOAD  celeste.iso curl · click to open it$"
+
+# ── the watcher ──────────────────────────────────────────────────────────────────────────
+waitfor() { local i; for ((i = 0; i < 50; i++)); do eval "$1" && return 0; sleep 0.1; done; return 1; }
+case_ "the watcher: the mark poked as a browser download starts, and as it ends"
+world; stub notify-send
+kawa-downloads watch & w=$!; on_exit "kill $w 2>/dev/null"
+waitfor 'grep -q "^kawa-dwlstatus --poke 21$" "$CALLS"' && _ok || _no "not poked at its start"
+: >"$CALLS"; head -c 10 /dev/zero >"$D/song.flac.part"
+waitfor 'grep -q "^kawa-dwlstatus --poke 21$" "$CALLS"' && _ok || _no "not poked as a download began"
+case_ "…finished (renamed to its own name): its notice"
+: >"$CALLS"; mv "$D/song.flac.part" "$D/song.flac"
+waitfor 'grep -q "^notify-send -a downloads .* song.flac browser" "$CALLS"' && _ok || _no "no notice: $(cat "$CALLS")"
+called '^kawa-dwlstatus --poke 21$'
+case_ "…cancelled (its file gone): no notice"
+: >"$D/x.zip.part"; sleep 0.8; : >"$CALLS"; rm -f "$D/x.zip.part"
+waitfor 'grep -q "^kawa-dwlstatus --poke 21$" "$CALLS"' && _ok || _no "not poked"; sleep 0.5; not_called '^notify-send'
+case_ "…idle, it sleeps: nothing done for seconds on end"
+: >"$CALLS"; sleep 2.5; eq "$(cat "$CALLS")" ""
+case_ "…a download tool: its file noticed once it counts, its notice at the end"
+kill "$w"; wait "$w" 2>/dev/null; world; stub notify-send; : >"$CALLS"
+kawa-downloads watch & w=$!; on_exit "kill $w 2>/dev/null"; sleep 0.6
+# (the fake's file is not /usr/bin/wget, whose opening wakes it: any word of the kernel's will do; tools/regress/downloads-tools.sh has the real one)
+fake_tool wget "$HOME/d.iso" 2000000; t=$TOOL; : >"$CALLS"; : >"$D/a word"
+waitfor 'grep -q "^kawa-dwlstatus --poke 21$" "$CALLS"' && _ok || _no "not poked: $(cat "$CALLS")"
+: >"$CALLS"; kill "$t"; wait "$t" 2>/dev/null
+waitfor 'grep -q "^notify-send -a downloads .* d.iso wget · 2.0 MB" "$CALLS"' || sleep 5
+grep -q "^notify-send -a downloads .* d.iso wget · 2.0 MB" "$CALLS" && _ok || _no "no notice: $(cat "$CALLS")"
+kill "$w"; wait "$w" 2>/dev/null
+
+case_ "--help, and wrong use: 2"
+world; kawa-downloads --help | grep -q 'kawa-downloads watch' && _ok || _no "no help"
+kawa-downloads nonsense 2>/dev/null; eq "$?" 2
+done_

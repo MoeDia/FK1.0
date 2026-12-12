@@ -1,0 +1,295 @@
+# tests/static/fixtures/programs.txt — where each program the desktop runs comes from, on a
+# fresh Fedora 45 Server "Minimal Install" after setup. tests/static/test_deps.sh holds every
+# program found in the scripts and configs against this list (deps.py says how it reads them).
+#
+#   PROGRAM   KIND      WHAT
+#   manifest  PACKAGE   lib/manifest.sh installs PACKAGE, which has the program (the test
+#                       checks PACKAGE is in manifest_all)
+#   minimal   PACKAGE   a Minimal Install has PACKAGE: in comps' @core, or a hard dependency of
+#                       something there (the chain is in the comment). Listed in the manifest,
+#                       it must say manifest instead (the test checks that too)
+#   dep       PACKAGE BY  not on a Minimal Install, but a hard dependency of BY, a manifest
+#                       package (the test checks BY is in manifest_all): there, though
+#                       nothing lists it
+#   upstream  -         a binary of lib/upstream.sh's table (checked)
+#   built     NAME      setup.sh or theme.sh builds or installs it (NAME: what they call it)
+#   optional  -         installed by nothing on purpose: every call must be guarded
+#                       (command -v, or a fallback after ||)
+# The desktop's own programs (bin/, configs/setup/) need no line.
+#
+# Package → file: mdapi.fedoraproject.org/f45/files/<package> (checked 2026-10-16 where it
+# says "f45"); @core: comps "Minimal Install" = core (+ its defaults), checked against
+# forge.fedoraproject.org/releng/fedora-comps comps-f45.xml.in on 2026-10-16; the chains: mdapi requires.
+
+# ── a Minimal Install ─────────────────────────────────────────────────────────────────────
+bash                minimal   bash              # @core
+sh                  minimal   bash              # @core (/usr/bin/sh)
+cat                 minimal   coreutils         # @core: coreutils, every one below
+chmod               minimal   coreutils
+cksum               minimal   coreutils
+cp                  minimal   coreutils
+cut                 minimal   coreutils
+date                minimal   coreutils
+dd                  minimal   coreutils
+df                  minimal   coreutils
+dirname             minimal   coreutils
+head                minimal   coreutils
+ln                  minimal   coreutils
+ls                  minimal   coreutils
+mkdir               minimal   coreutils
+mktemp              minimal   coreutils
+mkfifo              minimal   coreutils
+split               minimal   coreutils
+mv                  minimal   coreutils
+numfmt              minimal   coreutils
+paste               minimal   coreutils
+readlink            minimal   coreutils
+realpath            minimal   coreutils
+rm                  minimal   coreutils
+rmdir               minimal   coreutils
+sha1sum             minimal   coreutils
+sha256sum           minimal   coreutils
+shuf                minimal   coreutils
+chcon               minimal   coreutils
+sleep               minimal   coreutils
+sort                minimal   coreutils
+stat                minimal   coreutils
+stdbuf              minimal   coreutils
+stockfish           manifest  stockfish         # kawa-chess (lib engine.py): /usr/bin/stockfish, Fedora 45 updates
+stty                minimal   coreutils
+sync                minimal   coreutils
+tail                minimal   coreutils
+timeout             minimal   coreutils
+tr                  minimal   coreutils
+uname               minimal   coreutils
+wc                  minimal   coreutils
+basename            minimal   coreutils
+touch               minimal   coreutils
+tee                 minimal   coreutils
+id                  minimal   coreutils
+whoami              minimal   coreutils
+env                 minimal   coreutils
+seq                 minimal   coreutils
+od                  minimal   coreutils
+tac                 minimal   coreutils
+du                  minimal   coreutils
+nproc               minimal   coreutils
+install             minimal   coreutils
+chown               minimal   coreutils
+md5sum              minimal   coreutils
+base64              minimal   coreutils
+fold                minimal   coreutils
+comm                minimal   coreutils
+nohup               minimal   coreutils
+nice                minimal   coreutils
+tty                 minimal   coreutils
+printf              minimal   coreutils
+true                minimal   coreutils
+false               minimal   coreutils
+test                minimal   coreutils
+expr                minimal   coreutils
+uniq                minimal   coreutils
+flock               minimal   util-linux-core   # f45: util-linux-core (util-linux, @core, requires it)
+logger              minimal   util-linux-core   # f45
+mount               minimal   util-linux-core   # f45 (kawa-snap: the file system's top level)
+umount              minimal   util-linux-core   # f45
+chroot              minimal   coreutils         # (kawa-snap: kernel-install inside a restored copy)
+restorecon          minimal   policycoreutils   # @core (SELinux)
+kernel-install      minimal   systemd-udev      # f45: kernel-core requires it
+grub2-mkconfig      minimal   grub2-tools       # the installer's bootloader (grub2-efi-x64 requires it)
+grub2-editenv       minimal   grub2-tools-minimal  # f45 (grub2-tools requires it: kawa-snap restore drops a stale tmp_saved_entry)
+grubby              manifest  grubby
+systemd-nspawn      manifest  systemd-container
+wf-recorder         manifest  wf-recorder
+qrencode            manifest  qrencode
+losetup             minimal   util-linux-core   # f45
+renice              minimal   util-linux-core   # f45
+tuned-adm           manifest  tuned              # setup: the fedokawaii profile; verify and the report ask which is active
+ionice              minimal   util-linux        # @core (kawa-wallpaper: its background drawing at idle priority)
+setsid              minimal   util-linux-core   # f45
+lsblk               minimal   util-linux        # @core (not in -core, f45)
+exch                minimal   util-linux        # @core (util-linux 2.41: renameat2 RENAME_EXCHANGE — kawa-snap restore, f45)
+findmnt             minimal   util-linux-core   # f45
+mountpoint          minimal   util-linux-core   # f45
+blkid               minimal   util-linux-core   # f45
+runuser             minimal   util-linux        # @core (fedokawaii-report: everything it asks as you)
+rfkill              minimal   util-linux        # @core (the report: Bluetooth)
+lscpu               minimal   util-linux        # @core (the report)
+swapon              minimal   util-linux-core   # (the report)
+pgrep               minimal   procps-ng         # @core
+pkill               minimal   procps-ng
+ps                  minimal   procps-ng
+free                minimal   procps-ng
+pidof               minimal   procps-ng
+uptime              minimal   procps-ng
+grep                minimal   grep              # dracut requires it (f45); the kernel needs dracut
+sed                 minimal   sed               # dracut (f45)
+find                minimal   findutils         # dracut (f45)
+awk                 minimal   gawk              # policycoreutils and audit-rules (@core) require gawk (f45)
+busctl              minimal   systemd           # @core
+systemctl           minimal   systemd
+ldd                 minimal   glibc-common      # f45: /usr/bin/ldd; glibc requires glibc-common
+getent              minimal   glibc-common      # f45
+iconv               minimal   glibc-common      # f45
+locale              minimal   glibc-common      # f45
+journalctl          minimal   systemd           # @core
+loginctl            minimal   systemd
+systemd-run         minimal   systemd
+systemd-inhibit     minimal   systemd
+systemd-tmpfiles    minimal   systemd
+lua                 manifest  lua               # f45: /usr/bin/lua 5.5; the Lua lessons
+uv                  manifest  uv
+systemd-cat         minimal   systemd
+systemd-analyze     minimal   systemd           # @core (the report: the start-up)
+coredumpctl         minimal   systemd           # @core (the report: crashes)
+resolvectl          minimal   systemd-resolved  # @core (the report: DNS)
+hostname            minimal   hostname          # @core (the report's first line)
+lsinitrd            minimal   dracut            # the kernel needs dracut (the report: the splash in the initramfs)
+dnf                 minimal   dnf5              # @core (/usr/bin/dnf; the report: repositories, history)
+dnf5                minimal   dnf5              # @core (kawa-inventory: where each package came from)
+column              minimal   util-linux        # @core (kawa-inventory: the aligned table)
+getenforce          minimal   libselinux-utils  # @core (the report: SELinux)
+btrfs               minimal   btrfs-progs       # the installer adds it for the Btrfs root (the report: Btrfs)
+xargs               minimal   findutils         # dracut (f45)
+less                minimal   less              # @core
+ss                  minimal   iproute           # @core (ip, ss)
+ip                  minimal   iproute
+curl                minimal   curl              # @core
+rpm                 minimal   rpm               # @core
+nmcli               manifest  NetworkManager    # (@core too; the manifest lists it)
+sudo                manifest  sudo              # (@core too)
+
+# ── what the manifest installs ───────────────────────────────────────────────────────────
+git                 manifest  git
+gh                  manifest  gh
+gs                  manifest  ghostscript       # PDFs made smaller (kawa-shrink)
+lspci               manifest  pciutils          # the report: devices and drivers
+lsusb               manifest  usbutils          # the report: USB devices
+jq                  manifest  jq
+cmp                 manifest  diffutils
+diff                manifest  diffutils
+tar                 manifest  tar               # f45: the release archives; fedokawaii pull packs a working copy aside
+man                 manifest  man-db
+nvim                manifest  neovim
+nmtui               manifest  NetworkManager-tui
+mpv                 manifest  mpv
+node                manifest  nodejs24-bin      # f45: /usr/bin/node (yt-dlp's --js-runtimes node)
+playerctl           manifest  playerctl
+wiremix             manifest  wiremix           # f45: 0.11.0 (rust-wiremix)
+pw-dump             manifest  pipewire-utils    # f45
+pw-metadata         manifest  pipewire-utils    # f45: kawa-quick moves a stream, kawa-sharesound links one
+pw-play             manifest  pipewire-utils    # f45 (a link to pw-cat)
+pw-record           manifest  pipewire-utils    # f45 (a link to pw-cat): the sound panel's test microphone
+pw-mon              manifest  pipewire-utils    # f45 (the bar's volume follows PipeWire's events)
+wpctl               manifest  wireplumber
+waybar              manifest  waybar
+mako                manifest  mako
+makoctl             manifest  mako
+foot                manifest  foot              # f45: foot, footclient (+ foot.desktop, footclient.desktop)
+footclient          manifest  foot
+swaybg              manifest  swaybg
+swayidle            manifest  swayidle
+gtklock             manifest  gtklock           # f45: gtklock 4
+cage                manifest  cage
+plymouth-set-default-theme dep plymouth plymouth-plugin-script   # f45: /usr/sbin/plymouth-set-default-theme
+plymouth            dep       plymouth plymouth-plugin-script   # f45: /usr/bin/plymouth (rpm -qf) — fedokawaii-split's messages
+wlr-randr           manifest  wlr-randr
+wlopm               manifest  wlopm
+ddcutil             manifest  ddcutil
+wtype               manifest  wtype
+wl-copy             manifest  wl-clipboard
+wl-paste            manifest  wl-clipboard
+cliphist            manifest  cliphist
+grim                manifest  grim
+slurp               manifest  slurp
+gammastep           manifest  gammastep
+notify-send         manifest  libnotify
+xdg-open            manifest  xdg-utils
+udiskie             manifest  udiskie           # f45: udiskie, udiskie-info, -mount, -umount
+udiskie-mount       manifest  udiskie
+udiskie-umount      manifest  udiskie
+lxqt-policykit-agent manifest lxqt-policykit   # f45: /usr/libexec/lxqt-policykit-agent (not in PATH: the autostart names it whole)
+udisksctl           dep       udisks2 udiskie   # f45: udisks2 (/usr/bin/udisksctl), required by udiskie
+bluetoothctl        manifest  bluez
+zathura             manifest  zathura
+pdfinfo             manifest  poppler-utils
+pdftoppm            manifest  poppler-utils
+pdfimages           manifest  poppler-utils     # a PDF's pictures (kawa-file)
+pdftotext           manifest  poppler-utils     # a PDF's text (kawa-file)
+pdfsig              manifest  poppler-utils     # a PDF's digital signatures checked (kawa-file)
+qpdf                manifest  qpdf              # f45: merge, split, rotate, lock PDFs (kawa-file)
+xournalpp           manifest  xournalpp         # f45
+magick              manifest  ImageMagick       # f45: ImageMagick 7 (magick)
+btop                built     BTOP_TAG          # setup.sh, from GitHub + src/btop
+gdu                 manifest  gdu               # f45: /usr/bin/gdu; the Disk usage entry
+vd                  manifest  visidata          # f45: /usr/bin/vd (and visidata); the Tables entry, yazi's Enter on a .csv
+fd                  manifest  fd-find           # f45: /usr/bin/fd
+fzf                 manifest  fzf
+file                manifest  file
+eza                 manifest  eza
+bat                 manifest  bat               # the shell's cat (and fzf's previews)
+zoxide              manifest  zoxide
+shellcheck          manifest  ShellCheck
+snapper             manifest  snapper
+restic              manifest  restic
+podman              manifest  podman            # dojo, the learning sandbox (rootless), and Prowlarr
+fusermount3         manifest  fuse3             # f45: /usr/bin/fusermount3 (fedokawaii → backups → restore: a backup unmounted)
+firefox             manifest  firefox           # (Fedora's own package)
+claude              manifest  claude-code       # (Anthropic's own repo; herdr's Ctrl+B a)
+7z                  manifest  7zip              # f45: /usr/bin/7z only (no 7zz)
+zstd                manifest  zstd              # f45: /usr/bin/zstd (.tar.zst: kawa-file)
+unrar               manifest  unrar             # RPM Fusion nonfree f45: /usr/bin/unrar (RAR: kawa-file, kawa-books)
+ffmpeg              manifest  ffmpeg
+ffprobe             manifest  ffmpeg
+rg                  manifest  ripgrep
+
+# ── there through a dependency of a manifest package ─────────────────────────────────────
+gio                 dep       glib2 NetworkManager   # libnm; gtk4 and waybar too
+gsettings           dep       glib2 NetworkManager
+gdbus               dep       glib2 NetworkManager   # the report: the file dialog's end-to-end row (FC-04)
+fc-match            dep       fontconfig foot   # libfontconfig; waybar, mako too
+fc-list             dep       fontconfig foot   # the report: the Arabic fonts
+python3             dep       python3 tuned     # tuned is a python program (firewalld, @core, too)
+
+# ── yazi and the rest from their releases, and what setup builds ─────────────────────────
+satty               upstream  -
+ya                  upstream  -
+lazygit             upstream  -                 # (its release; the COPR dejan/lazygit is no longer kept)
+herdr               upstream  -                 # (its release: Claude Code sessions side by side)
+localsend           built     install_localsend # lib/upstream.sh: its release, a folder (~/.local/share/localsend), linked from ~/.local/bin
+kawa-clipkeep       built     kawa-clipkeep     # theme.sh, from src/kawa-clipkeep
+kawa-saver          built     kawa-saver        # theme.sh, from src/kawa-saver (swayidle starts it)
+kawa-rgb            built     kawa-rgb          # theme.sh, from src/kawa-rgb (a service of the system's)
+dwl                 built     DWL_TAG           # setup.sh, from codeberg + src/dwl
+yazi                built     YAZI_TAG          # setup.sh, from GitHub + src/yazi
+bluetui             built     BLUETUI_TAG       # setup.sh, from GitHub + src/bluetui
+vi                  built     /usr/local/bin/vi # setup.sh: a script that runs nvim (yazi's ${EDITOR:-vi})
+syncplay            built     install_syncplay  # setup.sh (lib/upstream.sh): its pinned source, a starter in ~/.local/bin
+ble-attach          built     install_blesh     # setup.sh (lib/upstream.sh): ble.sh's commands, built from its
+ble-face            built     install_blesh     #   pinned commit into ~/.local/share/blesh; the shell loads it
+ble-import          built     install_blesh     #   (~/.bashrc.d/fedokawaii.sh) and its settings
+bleopt              built     install_blesh     #   (~/.config/blesh/init.sh)
+blehook             built     install_blesh     #   (the program a command runs named in the title: __kawa_preexec)
+ble/function#advice built    install_blesh     #   — and the three of its own functions the prompt's
+ble/canvas/panel#goto.draw built install_blesh #   redraw after a change of width calls
+ble/canvas/bflush.draw built  install_blesh     #   (__kawa_reflow)
+ble/canvas/panel/goto-top-dock.draw built install_blesh #   — and, for a window nothing has run in yet,
+ble/textarea#invalidate built install_blesh     #   these four of ble.sh's own (the prompt drawn
+ble/util/buffer     built     install_blesh     #   again from the top, as its clear-screen does;
+ble/util/msleep     built     install_blesh     #   msleep: the wait for the burst of widths to end)
+
+# ── installed by nothing, on purpose ─────────────────────────────────────────────────────
+dbus-update-activation-environment  optional  -  # dbus-tools: only dbus-daemon needs it, and Fedora
+                                                 # runs dbus-broker; autostart uses systemctl --user
+                                                 # import-environment (enough there)
+resvg               optional  -                  # yazi's SVG preview: not packaged (the guide says so)
+7zz                 optional  -                  # yazi tries 7zz, then 7z (Fedora's 7zip has 7z only)
+mediainfo           optional  -                  # yazi's own "Show media info" under O: retired from the
+                                                 # manifest (ffprobe does its job) — see the review13 Y report
+exiftool            optional  -                  # yazi's own "Show EXIF" under O — the same
+wayland-info        manifest  wayland-utils      # wayland-utils: the report lists dwl's data-control globals
+dbus-run-session   manifest  dbus-daemon      # dbus-daemon: the self-tests' own session bus
+                                                 # with it where it is installed (guarded)
+desktop-file-validate optional -                 # desktop-file-utils: the report validates the launcher's
+                                                 # entries with it where it is installed (guarded)
+tesseract           manifest  tesseract          # Super+Shift+Print: a region's text (kawa-screenshot text)

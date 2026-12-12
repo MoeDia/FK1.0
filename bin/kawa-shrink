@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# kawa-shrink — Super+Z: make a picture or a PDF small enough to send, or turn a picture into
+# another kind (JPEG, WebP, PNG), in two keys. It works on what you copied: files copied in
+# yazi (Ctrl+C), a screenshot, a picture copied in Firefox — or on an earlier copy, the one
+# under the cursor in the clipboard history (Super+V) — or, in yazi, on the files selected
+# there (the one under its cursor, none selected), as its Alt+S — or on the files you name.
+#
+#   kawa-shrink               what is on the clipboard — or, while the clipboard history
+#                             (Super+V) is open, the entry its cursor is on
+#   kawa-shrink FILE…         those files
+#
+# A menu says the size it has and offers what fits it:
+#   pictures   email · under 1 MB         JPEG, at most 2560 px wide or tall
+#              chat · under 500 kB        JPEG, at most 1600 px
+#              a size of your own…        JPEG under it (300 kB, 2 MB, 1.5mb…)
+#              JPEG · WebP · PNG          the same picture as that kind (JPEG and WebP at
+#                                         quality 85, PNG losslessly)
+#   PDFs       email (150 dpi pictures) · smallest (72 dpi) · print (300 dpi), through
+#              Ghostscript; a PDF that would come out no smaller is left as it was
+# The result goes beside the original ("holiday (email).jpg"; a copied picture with no file
+# into ~/captures), never over anything — a result shrunk again is a new file again — and onto
+# the clipboard (and so to the top of the history, under its cursor), ready for Ctrl+V: one
+# picture as the picture itself (a mail or a chat takes it so), anything else as files. A
+# notice says what came of it: "4.2 MB → 912 kB". Metadata (where a photo was taken) goes.
+# Exit: 0 done · 1 nothing to work on, or it failed (a notice says why) · 2 wrong use.
+set -u
+case ${1:-} in -h|--help) sed -n '2,/^set -u/{/^set -u/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;; -*) echo "usage: kawa-shrink [FILE…] (kawa-shrink --help)" >&2; exit 2 ;; esac
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/icons.sh"
+. "$HOME/.config/fedokawaii/files.sh"   # free_name, clip_put
+magick() { LC_ALL=C command magick "$@"; }
+say() { notify-send -a desktop -- "$ICON_PICTURE  $1" "${2:-}"; }
+work=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/kawa-shrink.XXXXXX") || exit 1
+trap 'rm -rf "$work"' EXIT
+
+human() {   # human BYTES → "912 kB", "4.2 MB"
+  awk -v b="$1" 'BEGIN { if (b < 1000) printf "%d B", b; else if (b < 1000000) printf "%d kB", b / 1000 + 0.5;
+                         else printf "%.1f MB", b / 1000000 }'
+}
+bytes() {   # bytes "750 kB" | 1.5mb | 2m | 300 → bytes (a bare number is kB); 1 if unreadable
+  local t=${1,,}; t=${t// /}
+  [[ $t =~ ^([0-9]+([.,][0-9]+)?)(k|kb|m|mb)?$ ]] || return 1
+  awk -v n="${BASH_REMATCH[1]/,/.}" -v u="${BASH_REMATCH[3]}" 'BEGIN { m = (u ~ /^m/) ? 1000000 : 1000; v = n * m; if (v < 10000) exit 1; printf "%d\n", v }'
+}
+kind() { file -b --mime-type -- "$1" 2>/dev/null; }
+
+# ── what to work on ─────────────────────────────────────────────────────────────────────
+files=() hint="copy a picture or a PDF first (Ctrl+C in yazi, or a screenshot), then Super+Z"
+uris() {    # the files a text/uri-list on stdin names (file:// links), those that are there
+  local u
+  while IFS= read -r u || [[ -n $u ]]; do          # (the last line may have no line end)
+    u=${u%$'\r'}; [[ $u == file://* ]] || continue
+    u=${u#file://}; [[ $u == /* ]] || u=/${u#*/}       # (file://localhost/…)
+    printf -v u '%b' "${u//%/\\x}"; [[ -f $u ]] && files+=("$u")
+  done
+}
+nofile() {  # nofile IMAGE-TYPE — a picture with no file, on stdin: named "copied DATE", and its
+  local name f   # results go into ~/captures
+  mkdir -p "$HOME/captures"
+  printf -v name 'copied %(%Y-%m-%d %H.%M.%S)T.%s' -1 "${1#image/}"
+  f="$work/${name/.jpeg/.jpg}"
+  cat >"$f" && [[ -s $f ]] && files+=("$f") NOFILE=1
+}
+pictype='^image/(png|jpeg|webp|gif|bmp|tiff)$'
+if (($#)); then
+  for f; do [[ -f $f ]] && files+=("$(realpath -- "$f")"); done
+elif id=$(kawa-clip --held 2>/dev/null); then
+  # the clipboard history is open (Super+V; this key is dwl's, so it comes here): the entry
+  # under its cursor, whatever the clipboard holds — taken out of the history now, before the
+  # menu (the window may close meanwhile). A picture as a copied one; a copy of files (yazi's
+  # Ctrl+C keeps its file:// links) as those files; anything else is nothing to shrink
+  hint="the entry under the cursor in the clipboard history is not a picture, a PDF, or files"
+  e=$work/entry
+  # (its bytes as kawa-clip keeps them: a big copy's file too, not the line standing for it)
+  if [[ $id =~ ^[0-9]+$ ]] && kawa-clip --decode "$id" >"$e" 2>/dev/null && [[ -s $e ]]; then
+    t=$(kind "$e")
+    if [[ $t =~ $pictype ]]; then nofile "$t" <"$e"
+    elif [[ $t == text/* ]]; then uris <"$e"; fi
+  fi
+elif y=$(yazi_focused); then
+  # yazi in the focused window: its selection, or the file under its cursor (as its Alt+S)
+  exec ya emit-to "$y" shell "kawa-shrink %s" --orphan
+else
+  types=$(wl-paste --list-types 2>/dev/null)
+  if grep -qx text/uri-list <<<"$types"; then
+    uris < <(wl-paste --no-newline --type text/uri-list)
+  elif img=$(grep -m1 -E "$pictype" <<<"$types"); then
+    nofile "$img" < <(wl-paste --no-newline --type "$img")
+  fi
+fi
+pics=() pdfs=() total=0
+for f in "${files[@]}"; do
+  case $(kind "$f") in
+    image/*) pics+=("$f") ;;
+    application/pdf) pdfs+=("$f") ;;
+    *) continue ;;
+  esac
+  total=$((total + $(stat -c %s -- "$f")))
+done
+if ((${#pics[@]} + ${#pdfs[@]} == 0)); then
+  say "nothing to shrink" "$hint"
+  exit 1
+fi
+what="${#pics[@]} picture$( ((${#pics[@]} != 1)) && echo s)"
+((${#pdfs[@]})) && what="$( ((${#pics[@]})) && echo "$what, ")${#pdfs[@]} PDF$( ((${#pdfs[@]} != 1)) && echo s)"
+
+# ── the choice ──────────────────────────────────────────────────────────────────────────
+# in the panel's line format (kawa-menu; docs/design-system.md): the shrink icon, what was copied and
+# its size at the heading's end; a row a choice, what it aims at in a column of its own; the
+# kinds under the convert icon, a PDF's under the pages icon
+rows=() acts=()
+line() { local IFS=$'\t'; rows+=("$*"); }
+row() { local a=$1; shift; line row "$@"; acts+=("$a"); }
+part() { line part "$@"; acts+=(-); }
+part "$ICON_SHRINK" shrink "$what · $(human "$total")"
+if ((${#pics[@]})); then
+  row email "$ICON_PICTURE" email "under 1 MB"
+  row chat  "$ICON_PICTURE" chat "under 500 kB"
+  row own   "$ICON_SLIDERS" "your own size" "type it"
+  part "$ICON_CONVERT" "as another kind"
+  row jpg   "$ICON_FILE" JPEG
+  row webp  "$ICON_FILE" WebP
+  row png   "$ICON_FILE" PNG lossless
+fi
+if ((${#pdfs[@]})); then
+  ((${#pics[@]})) && part "$ICON_PAGES" PDF
+  row pdf-ebook   "$ICON_BOOK" "PDF · email" "150 dpi pictures"
+  row pdf-screen  "$ICON_BOOK" "PDF · smallest" "72 dpi"
+  row pdf-printer "$ICON_BOOK" "PDF · print" "300 dpi"
+fi
+i=$(printf '%s\n' "${rows[@]}" | kawa-menu --index --select 1) || exit 0
+act=${acts[i]}
+target=0 edge=0
+case $act in
+  email) target=1000000 edge=2560 ;;
+  chat)  target=500000 edge=1600 ;;
+  own)   # the size typed on the filter line (Enter on what no row has gives what was typed), or one picked
+         s=$({ printf 'part\t%s\tyour own size\n' "$ICON_SHRINK"
+               for z in "300 kB" "500 kB" "1 MB" "2 MB" "5 MB"; do printf 'row\t%s\t%s\n' "$ICON_SLIDERS" "$z"; done; } |
+             kawa-menu --prompt "under " --title "type a size, or pick one") || exit 0
+         target=$(bytes "$s") || { say "not a size: $s" "say it as 300 kB, 2 MB or 1.5mb"; exit 1; }
+         act="under $(human "$target")" ;;
+esac
+
+# ── the work ────────────────────────────────────────────────────────────────────────────
+out=() before=0 after=0 failed=0 same=0
+place() {   # place SRC LABEL EXT → where the result goes: beside it ("NAME (LABEL).EXT"), or ~/captures
+  local d=${1%/*} n=${1##*/}
+  [[ ${NOFILE:-} ]] && d=$HOME/captures
+  n=${n%.*}; [[ -n $2 ]] && n+=" ($2)"
+  free_name "$d/$n.$3"
+}
+for f in "${pics[@]}"; do
+  [[ $act == pdf-* ]] && continue                       # (a PDF's choice: the pictures stay as they are)
+  case $act in
+    jpg)  to=$(place "$f" "" jpg);  [[ $to == "$f" ]] && to=$(place "$f" copy jpg)
+          magick "${f}[0]" -auto-orient -strip -quality 85 -sampling-factor 4:2:0 "$to" ;;
+    webp) to=$(place "$f" "" webp); magick "${f}[0]" -auto-orient -strip -quality 85 -define webp:method=6 "$to" ;;
+    png)  to=$(place "$f" "" png);  magick "${f}[0]" -auto-orient -strip -define png:compression-level=9 "$to" ;;
+    *)    to=$(place "$f" "$act" jpg)
+          # (a picture larger than the screen it will be seen on is scaled down first; then
+          # ImageMagick finds the best JPEG quality that stays under the size)
+          scale=(); ((edge)) && scale=(-resize "${edge}x${edge}>")
+          magick "${f}[0]" -auto-orient -strip "${scale[@]}" -sampling-factor 4:2:0 -define "jpeg:extent=$((target / 1000))kb" "$to"
+          # still too big at the lowest quality (a huge picture and a tiny size): smaller, until it fits
+          while ((target)) && [[ -s $to ]] && (($(stat -c %s -- "$to") > target)); do
+            magick "$to" -resize 80% -define "jpeg:extent=$((target / 1000))kb" "$to.tmp.jpg" && mv -f "$to.tmp.jpg" "$to" || break
+          done ;;
+  esac
+  if [[ -s ${to:-} ]]; then out+=("$to"); before=$((before + $(stat -c %s -- "$f"))); after=$((after + $(stat -c %s -- "$to")))
+  else failed=$((failed + 1)); rm -f "${to:-}"; fi
+done
+for f in "${pdfs[@]}"; do
+  [[ $act == pdf-* ]] || continue
+  setting=${act#pdf-}
+  case $setting in ebook) label=email ;; screen) label=smallest ;; printer) label=print ;; esac
+  to=$(place "$f" "$label" pdf)
+  gs -q -dNOPAUSE -dBATCH -dSAFER -sDEVICE=pdfwrite -dCompatibilityLevel=1.6 "-dPDFSETTINGS=/$setting" \
+     -dDetectDuplicateImages=true -sOutputFile="$to" -- "$f" >/dev/null 2>&1
+  if [[ ! -s $to ]]; then failed=$((failed + 1)); rm -f "$to"; continue; fi
+  if (($(stat -c %s -- "$to") >= $(stat -c %s -- "$f"))); then   # (no smaller: the original it is)
+    rm -f "$to"; to=$f; same=$((same + 1))
+  fi
+  out+=("$to"); before=$((before + $(stat -c %s -- "$f"))); after=$((after + $(stat -c %s -- "$to")))
+done
+((${#out[@]})) || { say "it did not work" "the file may be damaged — $failed could not be read"; exit 1; }
+
+# ── onto the clipboard ──────────────────────────────────────────────────────────────────
+if ((${#out[@]} == 1)) && mime=$(kind "${out[0]}") && [[ $mime == image/* ]]; then
+  clip_put "$mime" <"${out[0]}"
+else
+  kawa-clipfiles copy --quiet "${out[@]}"
+fi && on=" · on the clipboard (Ctrl+V)" || on=" · saved, but the clipboard did not take it"
+body="${out[0]##*/}$( ((${#out[@]} > 1)) && echo " and $((${#out[@]} - 1)) more")$on"
+((same)) && body+=" · $same no smaller than it was: the original"
+((failed)) && body+=" · $failed could not be read"
+say "$(human "$before") → $(human "$after")" "$body"

@@ -1,0 +1,200 @@
+# the syllabus (sa01, re-ordered in sa29): DAY<TAB>PART-1-ID<TAB>PART-2-ID<TAB>HOW THEY COMPLEMENT EACH OTHER
+# Not read by lib/lessons.py: sa02 to sa11 write each lesson, the last one of each day writes days.tsv from this.
+# Part 1 = the system (48 days, then reviews; one-md, once called triad, comes with row s151); a day is 25 to 30 minutes together.
+# Rule of pairing: what Part 1 shows the hands doing, Part 2 shows the mind doing, the same day.
+# From day 69 Part 1 is done: "-" in its place, the day is Part 2 alone, 15 to 30 minutes (the cards come before it).
+# Part 2's tracks (programming, about 30 minutes a day, tiny steps), in order:
+#   Python, the basics ........ days 1 to 12   (first-print to dictionaries)
+#   Bash scripting ............ days 14 to 22  (beside Part 1's terminal days: the desktop is built of shell scripts)
+#   Lua (S38.A) ............... days 23 to 34  (values to a small Neovim plugin; Part 1 resumes on day 35)
+#   Python, functions, files .. days 35 to 55  (review-1 to small-project; short units: data structures, JSON and CSV, CLI, regex, HTTP)
+#   Debugging ................. days 56 to 61
+#   git ....................... days 62 to 67
+#   Neovim .................... days 68 to 73
+#   Testing, deployment ....... days 74 to 76
+#   Security, reading docs .... days 77 to 81
+#   SQL with PostgreSQL ....... days 82 to 95  (sb05: in the dojo; ends in the bookshelf database)
+#   Web: HTML, CSS, JS, HTMX .. days 96 to 111  (sb06: his personal site, step by step; Hayyoth's way: small, by hand)
+#   TUI with Textual .......... days 112 to 114
+#   C, modern (C23) ........... days 115 to 130  (sb07: memory as the machine sees it; ends on a copy of his dwl, in the dojo)
+#   Rust, Rustlings-style ..... days 131 to 136, then ratatui (day 137)
+#   Projects .................. days 138 to 143 (sb08g: the six reference projects in docs/projects, one a day, git history + README + licence)
+# The curricula each track is aligned with (S20.9: structure and a check, our own words; each page opened Tue 24 Nov 2026):
+#   Python .................... the Python tutorial 3.15, chapters 3 to 5, 7, 8 (https://docs.python.org/3/tutorial/)
+#   Bash, the terminal ........ MIT's Missing Semester 2026, the shell and the command-line environment (https://missing.csail.mit.edu/);
+#                               the Bash manual 5.3 (https://www.gnu.org/software/bash/manual/)
+#   Lua ....................... the Lua 5.5 manual (https://www.lua.org/manual/5.5/), Programming in Lua (https://www.lua.org/pil/)
+#   Debugging, git ............ the Missing Semester 2026, debugging and profiling, version control; Pro Git (https://git-scm.com/book/en/v2)
+#   Neovim .................... Neovim's own user manual (https://neovim.io/doc/user/usr_toc/)
+#   Tests, shipping, security . the Missing Semester 2026, packaging and shipping code, code quality; 2020, security
+#   SQL ....................... the PostgreSQL 18 tutorial, chapters 1 to 3 (https://www.postgresql.org/docs/18/tutorial.html)
+#   Web ....................... MDN's Learn web development (https://developer.mozilla.org/en-US/docs/Learn_web_development)
+#                               its model (S17.4): Hayyoth (https://hayyoth.org, opened 24 Nov: 4.6 KB, no script): a page by hand from zero,
+#                               extremely simple, one step then look, a dated record of days (the site he builds is one)
+#   TUI ....................... Textual's and Ratatui's tutorials (https://textual.textualize.io/tutorial/ · https://ratatui.rs/tutorials/)
+#   C ......................... none of his list teaches it: the GCC, glibc, make and GDB manuals, the C23 draft
+#   Rust ...................... the Rust Book, chapters 1 to 9 (https://doc.rust-lang.org/book/), Rustlings (https://rustlings.rust-lang.org/)
+#   Pictures .................. Julia Evans' way of one idea a drawing, an inspiration only (https://jvns.ca/)
+1	login-and-screen	first-print	the screen you see; the first thing the machine says for you
+2	six-keys	variables	keys are names for actions; a variable is a name for a value
+3	tiling-windows	numbers	windows share the screen by a rule; numbers share work by a rule
+4	workspaces	text	three desks, each one thing; strings, each one thing
+5	the-bar	input	read the bar's answers; read the user's answer
+6	menus	if-else	menus offer choices; if chooses
+7	-	proj-share	the week's ideas in one small thing
+8	notices-dnd	comparisons	the notice's urgency; true and false
+9	launcher	lists	one key to anything; one name for many things
+10	clipboard	loops	paste history again and again; a loop does again and again
+11	screenshots-recordings	loops-2	capture what happened; step through what happened
+12	calculator-downloads	dictionaries	small tools of the desk; the dictionary, a small tool of data
+13	-	proj-tally	the week's ideas in one small thing
+14	terminal-first-steps	bash-first-script	the terminal opens; a script is the terminal's orders in a file
+15	files-and-paths	bash-variables-quotes	paths name places; variables name values, quotes keep them whole
+16	copy-move-remove	bash-exit-codes	copy, move, remove report back; every command answers with an exit code
+17	reading-errors	bash-if-test	an error message tells what went wrong; test and if decide what to do with it
+18	help-man-tldr	bash-loops	help pages show the options; a loop runs a command over many things
+19	tab-history-ctrl-r	bash-pipes-redirects	history repeats a command; pipes and redirects join commands
+20	how-a-command-runs	proj-packcheck	a program on the disk against a process in RAM, PATH, what happens at Enter; the week's ideas in one small thing
+21	bash-moves	bash-functions-args	bash's own moves at the prompt; functions and arguments in a script
+22	fzf-fd-ripgrep	bash-small-script	fzf, fd and ripgrep find things; a small script of his own that uses them
+23	-	lua-values-nil	Part 2 alone: Lua track, values and nil
+24	-	lua-strings	Part 2 alone: Lua track, strings
+25	-	lua-tables-lists	Part 2 alone: Lua track, a table as a list
+26	-	lua-tables-maps	Part 2 alone: Lua track, a table as a map
+27	-	lua-functions-closures	Part 2 alone: Lua track, functions and closures
+28	-	lua-modules-require	Part 2 alone: Lua track, modules and require
+29	-	proj-wordfreq	the week's ideas in one small thing
+30	-	lua-errors-pcall	Part 2 alone: Lua track, errors and pcall
+31	-	lua-iterators-metatables	Part 2 alone: Lua track, iterators and metatables
+32	-	lua-nvim-options-keymaps	Part 2 alone: Lua track, Neovim options and keymaps
+33	-	lua-nvim-autocmds-commands	Part 2 alone: Lua track, Neovim autocommands and commands
+34	-	lua-project-plugin	Part 2 alone: Lua track, a small plugin of his own
+35	zoxide-eza-bat	review-1	small tools that replace old ones; back to Python: everything so far, once more
+36	yazi	functions	yazi moves between files; a function moves a job into one name
+37	snapshots	function-arguments	snapshots keep the system's state; arguments hand a function its state
+38	backups	reading-tracebacks	backups when things break; a traceback when Python breaks
+39	updates	return-values	updates bring new versions; a function brings back a value
+40	health-report	scope	the health report reads the system; scope: which names a function can see
+41	-	proj-temps	the week's ideas in one small thing
+42	-	recursion	a function calls itself, on a smaller piece each time, and stops at its base case
+43	when-a-notice-asks	data-structures	a notice asks for an answer; sets and tuples, the other ways to hold data
+44	-	big-o	how the work of a loop grows with its input: O(n), O(n * n)
+45	doors-and-security-1	files-reading	doors open and close; a file opens and is read
+46	keeping-it-healthy	files-writing	keeping the system healthy over time; a file written to keep data over time
+47	steam-games	json-and-csv	Steam, an app fetched in a standard format; JSON and CSV, data in a standard format
+48	lights-and-cooler	paths-in-code	the lights follow the desktop's state; paths in code, found from anywhere
+49	firefox-keys	cli-arguments	Firefox's keys; command-line arguments, a script's keys
+50	-	proj-shelf	the week's ideas in one small thing
+51	firefox-search-tabs	regex-basics	Firefox's search finds a page; a pattern (regex) finds text
+52	firefox-extensions-privacy	http-basics	Firefox's extensions and privacy; HTTP, how a browser and a server talk
+53	syncplay-and-mpv	errors-exceptions	syncplay and mpv, when a stream fails; errors in a program, by name
+54	books-and-notes	try-except	notes, one key away; try and except, catching what can fail
+55	repair-and-verify	small-project	repair and verify; a small project that keeps working
+56	inventory-menu	debugging-method	the inventory menu lists everything; a method for finding a bug
+57	-	proj-logscan	the week's ideas in one small thing
+58	theme-and-wallpapers	debugging-prints	theme and wallpapers change what is seen; prints show what a program sees
+59	lock-screen	debugging-bisect	the lock screen; halve the search until the bug is found
+60	power-and-session	debugging-tools	power and session; the debugger, a tool that stops time
+61	home-folders	debugging-review	home folders kept in order; debugging, everything so far
+62	local-model	git-why	the local model; git: why keep the history at all
+63	menus-all-together	git-commit	the menus together; a commit, one saved step
+64	-	proj-bughunt	the week's ideas in one small thing
+65	snapshots-in-practice	git-log-diff	snapshots in practice, rolling back; git log and diff, looking back
+66	firefox-reading-mode	git-branches	Firefox's Reader View; branches, trying without risk
+67	-	git-remote	Part 2 alone: a remote, the code kept somewhere else
+68	system-review	nvim-never-stuck	the whole system once more; Neovim, never stuck
+69	-	nvim-his-config	Part 2 alone: Neovim as he set it up
+70	-	nvim-moves	Part 2 alone: moving in Neovim
+71	-	proj-diary	the week's ideas in one small thing
+72	-	git-rebase	a branch replayed on newer work; never rewrite what others hold
+73	-	nvim-use-cases	Part 2 alone: Neovim for the jobs of every day
+74	-	tests-first	Part 2 alone: a test written before the code
+75	-	tests-pytest	Part 2 alone: pytest runs every test
+76	-	deployment-basics	Part 2 alone: a program put where it runs
+77	-	security-basics-1	Part 2 alone: security, the basics
+78	-	security-basics-2	Part 2 alone: security, keys and permissions
+79	-	least-privilege	Part 2 alone: security, only the access a job needs
+80	-	proj-dues	the week's ideas in one small thing
+81	-	reading-docs	Part 2 alone: reading official docs
+82	-	sql-first-select	Part 2 alone: SQL track, a database, a table, and SELECT reading it
+83	-	sql-where	Part 2 alone: SQL track, WHERE keeps the rows that match
+84	-	sql-order-limit	Part 2 alone: SQL track, ORDER BY sorts, LIMIT keeps the first few
+85	-	sql-tables-types	Part 2 alone: SQL track, CREATE TABLE with types; INSERT, UPDATE, DELETE
+86	-	sql-keys	Part 2 alone: SQL track, primary and foreign keys, NOT NULL, UNIQUE, CHECK
+87	-	proj-lending	the week's ideas in one small thing
+88	-	sql-joins	Part 2 alone: SQL track, JOIN puts two tables side by side
+89	-	sql-group-by	Part 2 alone: SQL track, count, sum and avg; GROUP BY and HAVING
+90	-	sql-indexes-explain	Part 2 alone: SQL track, an index, and EXPLAIN showing the plan
+91	-	sql-transactions	Part 2 alone: SQL track, BEGIN, COMMIT, ROLLBACK: all or nothing
+92	-	sql-backups	Part 2 alone: SQL track, pg_dump keeps a copy, psql puts it back
+93	-	sql-psycopg	Part 2 alone: SQL track, psycopg 3: PostgreSQL from Python, safe parameters
+94	-	sql-bookshelf	Part 2 alone: SQL track, the bookshelf database, his books in his own schema
+95	-	proj-minutes	the week's ideas in one small thing
+96	-	html-first-page	Part 2 alone: web track, a first page of semantic HTML: the start of his own site
+97	-	html-structure	Part 2 alone: web track, header, nav, main, article, footer: the page's parts by name
+98	-	html-links-images	Part 2 alone: web track, links between his pages, images with alt text and a size
+99	-	css-first-rules	Part 2 alone: web track, a stylesheet, selectors, and custom properties for his colours
+100	-	css-flexbox	Part 2 alone: web track, flexbox lays out the nav in a row
+101	-	css-grid	Part 2 alone: web track, grid lays out the whole page
+102	-	proj-shelfpage	the week's ideas in one small thing
+103	-	css-fluid-type	Part 2 alone: web track, clamp() type that grows with the window; nesting keeps rules together
+104	-	css-container-has	Part 2 alone: web track, container queries and :has(): parts that fit where they are
+105	-	js-first-module	Part 2 alone: web track, a JavaScript module: const, let, querySelector, one click
+106	-	js-fetch	Part 2 alone: web track, fetch reads JSON; the page shows his books
+107	-	htmx-first	Part 2 alone: web track, HTMX 2: a link that swaps part of the page
+108	-	htmx-fastapi	Part 2 alone: web track, HTMX with a small FastAPI backend on the bookshelf database
+109	-	proj-authors	the week's ideas in one small thing
+110	-	web-speed-a11y	Part 2 alone: web track, speed and accessibility, measured: bytes, requests, contrast, keys
+111	-	web-publish	Part 2 alone: web track, publishing the site: a static folder, checked, ready to put online
+112	-	textual-first-app	Part 2 alone: terminal UIs, a first Textual app
+113	-	textual-widgets	Part 2 alone: terminal UIs, Textual widgets in his desktop's look
+114	-	proj-sitecheck	the week's ideas in one small thing
+115	-	c-first-program	Part 2 alone: C track, a first C program: gcc turns the text into a program the machine runs
+116	-	c-types	Part 2 alone: C track, int, char, bool and their sizes: a type is how many bytes and what they mean
+117	-	c-arrays	Part 2 alone: C track, arrays: values side by side in memory, and what happens one past the end
+118	-	c-strings	Part 2 alone: C track, strings are bytes ending in a zero byte
+119	-	c-pointers	Part 2 alone: C track, pointers: a value that is an address, & and *
+120	-	c-structs	Part 2 alone: C track, structs: his own types, fields side by side
+121	-	proj-cshelf	the week's ideas in one small thing
+122	-	c-stack-heap	Part 2 alone: C track, the stack and the heap: where values live and for how long
+123	-	c-malloc-free	Part 2 alone: C track, malloc and free: memory he asks for and gives back
+124	-	c-memory-bugs	Part 2 alone: C track, memory bugs caught: AddressSanitizer and valgrind
+125	-	c-compile-link	Part 2 alone: C track, preprocess, compile, link: headers and two files make one program
+126	-	c-make	Part 2 alone: C track, make builds only what changed
+127	-	c-gdb	Part 2 alone: C track, gdb: stop a program, look inside, step
+128	-	proj-growlog	the week's ideas in one small thing
+129	-	c-dwl-config	Part 2 alone: C track, reading dwl's config.h: a copy of his own desktop's settings, changed and built in the dojo
+130	-	c-dwl-patch	Part 2 alone: C track, a small patch to the copy of dwl, built and run nested in the dojo
+131	-	rust-first-steps	Part 2 alone: Rust, first steps
+132	-	rust-variables	Part 2 alone: Rust, variables
+133	-	rust-ownership	Part 2 alone: Rust, ownership
+134	-	rust-errors	Part 2 alone: Rust, errors
+135	-	proj-pagesleft	the week's ideas in one small thing
+136	-	rust-small-tool	Part 2 alone: Rust, a small tool, as Python's small project
+137	-	ratatui-first-app	Part 2 alone: terminal UIs again, a first ratatui app in Rust
+138	-	proj-captures	Part 2 alone: projects, captures: tests, code, README, each its own commit
+139	-	proj-bookshelf	Part 2 alone: projects, bookshelf: a README that says what, how to run, how to know
+140	-	proj-site	Part 2 alone: projects, the site: a licence file
+141	-	proj-habits	Part 2 alone: projects, the habit tracker: .gitignore
+142	-	proj-snake	Part 2 alone: projects, the snake game: make test
+143	-	proj-dupefind	Part 2 alone: projects, the duplicate finder: a benchmark with its date
+144	-	nvim-daily-keys	Part 2 alone: the twenty daily jobs, one Space key each
+145	-	harmony-stack-map	Part 3 alone: Harmony, the stack map
+146	-	harmony-same-program	Part 3 alone: Harmony, one program in five languages
+147	-	harmony-data-between	Part 3 alone: Harmony, data between programs
+148	-	harmony-c-abi	Part 3 alone: Harmony, the C ABI
+149	-	harmony-memory	Part 3 alone: Harmony, memory side by side
+150	-	harmony-services	Part 3 alone: Harmony, programs as services
+151	-	harmony-which-language	Part 3 alone: Harmony, which language for which job
+152	-	agents-session	Part 3 alone: Claude Code, one session from start to finish
+153	-	agents-claude-md	Part 3 alone: CLAUDE.md, the page Claude reads first
+154	-	agents-modes	Part 3 alone: Permission modes and plan mode
+155	-	agents-herdr	Part 3 alone: herdr, a room for several agents
+156	-	agents-subagents	Part 3 alone: Subagents, a helper with its own room
+157	-	agents-extend	Part 3 alone: Skills, hooks and MCP
+158	-	agents-headless	Part 3 alone: Headless, Claude as a command
+159	-	agents-worktrees	Part 3 alone: Worktrees, a second copy for a second job
+160	-	agents-rewind	Part 3 alone: Undo, and what it cannot take back
+161	-	agents-models	Part 3 alone: Model, effort and the usage limit
+162	-	agents-parallel	Part 3 alone: Several agents, no collisions
+163	-	agents-task	Part 3 alone: One real task, done well and done badly

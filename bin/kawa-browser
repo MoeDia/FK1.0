@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# ~/.local/bin/kawa-browser — the browser: Firefox (Fedora's own package; its policy, uBlock Origin and
+# Proton Pass: /etc/firefox/policies/policies.json, every setting's reason in docs/firefox-policy.md).
+# Super+B, links (Theme points the desktop's org.mozilla.firefox.desktop here) and `kawa-browser` in a shell all
+# start it here; a second start is Firefox's own remote call to the one running: the window at once.
+# What the others hear of a share is the system's job, not the browser's: kawa-sharesound.
+#   kawa-browser [ARG…]   Firefox, ARG… as it takes them
+#   kawa-browser --is-open   0 while Firefox runs in this session, else 1 (Theme and kawa-tidy ask)
+set -u
+[[ ${1:-} != @(--help|-h) ]] || { sed -nE '2,8s/^# ?//p' "$0"; exit 0; }
+is_open() { pgrep -u "$(id -u)" -x firefox >/dev/null; }
+case ${1:-} in
+  --is-open) is_open; exit ;;
+esac
+b=/usr/bin/firefox
+[[ -x $b ]] || { echo "kawa-browser: Firefox is not installed (sudo dnf install firefox)" >&2; exit 127; }
+export MOZ_ENABLE_WAYLAND=1
+exec "$b" "$@"

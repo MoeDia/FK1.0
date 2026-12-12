@@ -1,0 +1,13 @@
+# kawa-torrents: the desktop's own (bin/kawa-torrents); libtorrent 2.0.11 (Fedora's rb_libtorrent-python3), Prowlarr finds
+# command: kawa-torrents --check
+# source: configs/home/.local/lib/fedokawaii/kawa-torrents/app.py (on_key, key_line, key_offer, key_move, key_list)
+── torrents ───────────────────────────────────────────────────────
+/                       find: type, then Enter (Esc: back to the downloads)
+Enter                   on a result: download it
+Ctrl+V                  add the magnet link in the clipboard
+Enter                   on the clipboard's offer: add it
+any other key           leave the offer
+j / k                   move down / up (arrow keys too)
+p                       pause or resume it
+d                       remove it, y to confirm (its files stay)
+q                       close the window: what downloads goes on

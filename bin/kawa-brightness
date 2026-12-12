@@ -1,0 +1,284 @@
+#!/usr/bin/env bash
+# kawa-brightness — real monitor brightness over DDC/CI (what Twinkle Tray does on
+# Windows): the monitor's own backlight changes, not a software dimming layer.
+#
+#   kawa-brightness +10|-10   step every monitor (Super+] / Super+[)
+#   kawa-brightness 40        set every monitor to 40 % (quick settings' meter: shown there,
+#                             so no level pops up over it)
+#   kawa-brightness --level   the level now, in percent (quick settings shows it): the last
+#                             one read or set this session, else read from the monitor
+#   kawa-brightness --reread  the same, always from the monitor (login and wake: kawa-display
+#                             --monitor; its own buttons may have moved it): the bar follows
+#   kawa-brightness --bar     the bar's module (waybar JSON, long-running: a line whenever it
+#                             changes): the sun, drawn in five steps as the volume's speaker
+#                             is, and the level — the level pushed by whoever changes it (the
+#                             meter dragged, a key: kawa-bar's bar_push, the moment it moves,
+#                             before the monitor is told), else the last level known; never a
+#                             DDC/CI conversation; nothing (the module hidden) until a monitor
+#                             has answered. Lit while its slider is open (a wake)
+#
+# Needs ddcutil (i2c-dev is loaded by the package; its udev rule gives the logged-in
+# user the monitors' I2C buses) and DDC/CI switched on in the monitor's own menu.
+# Detection is slow (~1 s), so the bus numbers are cached for the session (autostart
+# clears the cache at each login; a monitor that stops answering means look again).
+# A laptop's own screen has no DDC/CI: its backlight (/sys/class/backlight) moves with the
+# monitors, set through logind, which lets the session's own user do it without root.
+# A level (the meter, dragged) never waits and is never lost: it is noted as the one wanted
+# and one run at a time applies the newest wanted until none is left — levels passed over
+# while the monitor was busy are skipped, the last one always arrives.
+# Exit status: 0 done (or dropped: a held key's repeats; or a level handed to the run under
+# way) · 1 could not (no monitor answered, said in a notice) · 2 misuse.
+set -u
+arg=${1:-}
+case $arg in
+  --level|--bar|--reread) ;;
+  [+-][0-9]|[+-][0-9][0-9]|[+-][0-9][0-9][0-9]|[0-9]|[0-9][0-9]|[0-9][0-9][0-9]) ;;
+  -h|--help) sed -n '2,/^set -u/{/^set -u/d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
+  *) echo "usage: kawa-brightness [+N|-N|N] (kawa-brightness --help)" >&2; exit 2 ;;
+esac
+# shellcheck source=/dev/null
+. "$HOME/.config/fedokawaii/icons.sh"
+CACHE="${XDG_RUNTIME_DIR:?}/kawa-ddc-buses"
+LEVEL="$XDG_RUNTIME_DIR/kawa-brightness.level"   # (the last level read or set: instant to show)
+WANT="$XDG_RUNTIME_DIR/kawa-brightness.want"     # (a level asked for, not applied yet)
+MAXES="$CACHE.max"                               # (each bus's own scale, "BUS MAX": read once)
+# ddcutil 2.x: one bus named (no detection), its DDC checks skipped (detect made them), no
+# read-back of a value set; its dynamic sleep (on by default) keeps the waits short
+DDCOPT=(--skip-ddc-checks)
+# shellcheck source=kawa-bar
+. "${BASH_SOURCE[0]%/*}/kawa-bar"                   # bar_lit, bar_push (bash alone)
+poke() { local l; read -r l 2>/dev/null <"$LEVEL"; bar_push brightness "$l"; }   # (the bar's module: the level)
+if [[ $arg == --bar ]]; then
+  w=$XDG_RUNTIME_DIR/kawa-bar.wake.$$ p=$XDG_RUNTIME_DIR/kawa-bar.brightness.$$ last="" l="" line=""
+  mkfifo -m 600 -- "$w" && exec {fd}<>"$w" && ln -sfn -- "${w##*/}" "$p" || exit 1
+  trap 'rm -f -- "$w" "$p"' EXIT
+  trap 'exit 0' TERM HUP INT PIPE                   # (waybar closing it: its fifo goes too)
+  # (ICON_BAR_*, no space: exactly 8 px from the icon's ink to the value's)
+  icons=("$ICON_BAR_BRI_0" "$ICON_BAR_BRI_1" "$ICON_BAR_BRI_2" "$ICON_BAR_BRI_3" "$ICON_BAR_BRI_4")
+  read -r l 2>/dev/null <"$LEVEL"
+  while :; do
+    if [[ $l =~ ^[0-9]{1,3}$ ]]; then
+      i=$((l / 20)); ((i > 4)) && i=4
+      # (a JSON false is shown as the word "false" — the tooltip says what the module is and
+      # does; lit — its slider open under it — none, which would show behind the slider)
+      tip="brightness $l%" cls=""
+      bar_lit brightness && tip="" cls=',"class":"active"'
+      printf -v line '{"text":"%s%s<span fgalpha=\x2755%%\x27>%%</span>","tooltip":"%s"%s}' "${icons[i]}" "$l" "$tip" "$cls"
+    else
+      # (not known yet: asked once, quietly, in the background — the answer is pushed here)
+      line='{"text":""}'
+      [[ -e $XDG_RUNTIME_DIR/kawa-brightness.asked ]] || { : >"$XDG_RUNTIME_DIR/kawa-brightness.asked"; setsid -f "$0" --level >/dev/null 2>&1 </dev/null; }
+    fi
+    [[ $line == "$last" ]] || { printf '%s\n' "$line" || exit 0; last=$line; }
+    # a level pushed (the newest of those waiting), or a wake (the slider opened or closed: the
+    # light; the level as last known)
+    IFS= read -r -u "$fd" v || exit 0
+    while read -r -t 0 -u "$fd" && IFS= read -r -u "$fd" n; do v=$n; done
+    # (a wake keeps the level drawn: every change of it is pushed — mid-drag the file is
+    # behind the meter; read only while none is known yet)
+    if [[ $v =~ ^[0-9]{1,3}$ ]]; then l=$v; elif [[ ! $l =~ ^[0-9]{1,3}$ ]]; then read -r l 2>/dev/null <"$LEVEL"; fi
+  done
+fi
+if [[ $arg == --reread ]]; then
+  arg=--level
+elif [[ $arg == --level ]]; then
+  l=$(cat "$LEVEL" 2>/dev/null)
+  [[ $l =~ ^[0-9]{1,3}$ ]] && { echo "$l"; exit 0; }
+fi
+SYS=${KAWA_SYSFS:-/sys}                       # (the tests point this at a made-up laptop)
+
+PANEL=""
+panel() {   # sets PANEL to a lit built-in screen's backlight (a laptop), or fails
+  local c d t r rank=3 lit=0
+  # only with a built-in panel connected: a desktop board's ACPI can offer a backlight
+  # device that drives nothing, and the monitors' level must not be read from it
+  for c in "$SYS"/class/drm/card*-eDP-* "$SYS"/class/drm/card*-LVDS-* "$SYS"/class/drm/card*-DSI-*; do
+    [[ -r $c/status && $(<"$c/status") == connected ]] && lit=1
+  done
+  ((lit)) || return 1
+  for d in "$SYS"/class/backlight/*; do       # several: the kind GNOME and KDE prefer —
+    [[ -r $d/max_brightness && -r $d/brightness ]] || continue   # firmware, platform, raw
+    t=""; [[ -r $d/type ]] && t=$(<"$d/type")
+    case $t in firmware) r=0 ;; platform) r=1 ;; *) r=2 ;; esac
+    ((r < rank)) && rank=$r PANEL=$d
+  done
+  [[ -n $PANEL ]]
+}
+panel_get() {   # → NOW, the panel's level in percent
+  local cur max
+  cur=$(<"$PANEL/brightness") max=$(<"$PANEL/max_brightness")
+  [[ $cur =~ ^[0-9]+$ && $max =~ ^[0-9]+$ ]] && ((max > 0)) || return 1
+  NOW=$(( (cur * 100 + max / 2) / max ))
+}
+panel_set() {   # panel_set PERCENT — never quite 0: a laptop panel at 0 is a black screen
+  local max v
+  max=$(<"$PANEL/max_brightness"); [[ $max =~ ^[0-9]+$ ]] && ((max > 0)) || return 1
+  v=$(( $1 * max / 100 )); ((v < 1)) && v=1
+  busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto \
+    org.freedesktop.login1.Session SetBrightness ssu backlight "${PANEL##*/}" "$v" >/dev/null 2>&1 \
+    || { [[ -w $PANEL/brightness ]] && printf '%s\n' "$v" >"$PANEL/brightness"; }
+}
+
+buses() {
+  # (looked for again also when the list holds anything but bus numbers or "-": a list cut
+  # short or edited must not end in a false "no monitor answered")
+  if [[ ! -s $CACHE ]] || grep -qvxE -- '[0-9]+|-' "$CACHE"; then
+    # only "Display N" entries; "Invalid display" (no DDC/CI) is skipped
+    ddcutil detect --terse 2>/dev/null | awk '
+      /^Display [0-9]/   { ok = 1; next }
+      /^[^ ]/            { ok = 0 }
+      ok && /I2C bus:/   { sub(/.*\/dev\/i2c-/, ""); print }' >"$CACHE.tmp"
+    # a laptop with no monitor answering keeps that answer too ("-"): its keys must not
+    # wait a second for a fresh look at every press
+    [[ -s $CACHE.tmp || -z $PANEL ]] || echo - >"$CACHE.tmp"
+    mv -f "$CACHE.tmp" "$CACHE"
+  fi
+  local b
+  while read -r b; do [[ $b =~ ^[0-9]+$ ]] && printf '%s\n' "$b"; done <"$CACHE"
+}
+
+declare -A MAXOF=()
+maxes() {   # MAXOF[BUS] — each monitor's own scale, as read before this session (MAXES)
+  local b m
+  MAXOF=()
+  [[ -r $MAXES ]] || return 0
+  while read -r b m; do [[ $b =~ ^[0-9]+$ && $m =~ ^[0-9]+$ ]] && ((m > 0)) && MAXOF[$b]=$m; done <"$MAXES"
+}
+remember() {   # remember BUS MAX — kept with the bus list (dropped with it)
+  [[ ${MAXOF[$1]:-} == "$2" ]] && return 0
+  MAXOF[$1]=$2
+  local b; for b in "${!MAXOF[@]}"; do printf '%s %s\n' "$b" "${MAXOF[$b]}"; done >"$MAXES.tmp" && mv -f "$MAXES.tmp" "$MAXES"
+}
+get() {   # get BUS → sets NOW (percent), the bus's scale remembered
+  local _vcp _code _type cur max
+  read -r _vcp _code _type cur max <<<"$(ddcutil --bus "$1" "${DDCOPT[@]}" getvcp 10 --terse 2>/dev/null)"
+  [[ $cur =~ ^[0-9]+$ && $max =~ ^[0-9]+$ && $max -gt 0 ]] || return 1
+  remember "$1" "$max"; NOW=$((cur * 100 / max))
+}
+
+set_all() {   # set_all PERCENT — every monitor on its own scale; 1: the first monitor did not answer
+  local b r=0 st=$XDG_RUNTIME_DIR/kawa-brightness.$$.st
+  [[ -n $PANEL ]] && { panel_set "$1" & }
+  for b in "${BUSES[@]}"; do
+    { m=${MAXOF[$b]:-}
+      if [[ -z $m ]]; then        # (a scale not known yet: read once, then remembered)
+        read -r _ _ _ _ m <<<"$(ddcutil --bus "$b" "${DDCOPT[@]}" getvcp 10 --terse 2>/dev/null)"
+        if [[ $m =~ ^[0-9]+$ ]] && ((m > 0)); then echo "$b $m" >"$st.max.$b"; else m=100; fi
+      fi
+      ddcutil --bus "$b" "${DDCOPT[@]}" setvcp 10 $(($1 * m / 100)) --noverify >/dev/null 2>&1 \
+        || { [[ $b == "${BUSES[0]}" ]] && : >"$st"; }; } &
+  done
+  wait
+  [[ -e $st ]] && r=1
+  local f bm
+  for f in "$st".max.*; do
+    [[ -s $f ]] && read -r b bm <"$f" && remember "$b" "$bm"
+    rm -f "$f"
+  done
+  rm -f "$st"
+  return "$r"
+}
+
+note() {   # the level, shown for a moment: the bulb of its fifth, as the bar and quick settings draw it
+  local b=("$ICON_BRI_0" "$ICON_BRI_1" "$ICON_BRI_2" "$ICON_BRI_3" "$ICON_BRI_4") i=$(($1 / 20))
+  ((i > 4)) && i=4
+  echo "$1" >"$LEVEL"; poke; kawa-osd "${b[i]}" brightness "$1"
+}
+
+want() {   # want → the level asked for and not applied yet (taken: the next ask is new)
+  local v
+  mv -f "$WANT" "$WANT.$$" 2>/dev/null || return 1
+  v=$(<"$WANT.$$"); rm -f "$WANT.$$"
+  [[ $v =~ ^[0-9]{1,3}$ ]] || return 1
+  echo "$v"
+}
+lock() { exec 9>"$XDG_RUNTIME_DIR/kawa-ddc.lock"; }
+drain() {   # every level asked for meanwhile, the newest each time, until none is left — also
+  # one asked just as the lock is let go (its asker found it held, and left it to this run)
+  local v last=""
+  while :; do
+    while v=$(want); do
+      ((10#$v > 100)) && v=100
+      set_level "$((10#$v))" && last=$v
+    done
+    [[ -n $last ]] && { echo "$((10#$last))" >"$LEVEL"; poke; last=""; }   # (the bar: the final one)
+    exec 9>&-
+    [[ -e $WANT ]] || return 0
+    lock; flock -n 9 || return 0                   # (another run took it: that one applies it)
+  done
+}
+set_level() {   # set_level PERCENT — the monitors there now (a list gone stale: looked again, once);
+  # a level set is kept (kawa-state: every login puts it back, kawa-state restore)
+  set_all "$1" && { kawa-state set brightness "$1"; return 0; }
+  ((${#BUSES[@]})) || return 0
+  rm -f "$CACHE" "$MAXES"; maxes; mapfile -t BUSES < <(buses)
+  ((${#BUSES[@]})) && set_all "$1" && kawa-state set brightness "$1"
+}
+
+# a level: noted as the one wanted at once (the meter already shows it; --level says it too);
+# whichever run holds the monitors applies it — this one, if none does
+if [[ $arg =~ ^[0-9]{1,3}$ ]]; then
+  new=$((10#$arg)); ((new > 100)) && new=100
+  printf '%s\n' "$new" >"$WANT.new.$$" && mv -f "$WANT.new.$$" "$WANT"
+  # (and the level known from now on: quick settings reading it back mid-drag, or while the
+  # run under way still applies an older one, gets this one — its meter never jumps back)
+  printf '%s\n' "$new" >"$LEVEL.new.$$" && mv -f "$LEVEL.new.$$" "$LEVEL"
+  bar_push brightness "$new"                        # (the bar's sun follows the meter at once)
+fi
+
+# one DDC/CI conversation at a time: a held key repeats faster than monitors answer, and
+# overlapping read-then-write cycles would lose steps (repeats are simply dropped)
+lock
+if [[ $arg == --level ]]; then flock -w 5 9 || exit 0; else flock -n 9 || exit 0; fi
+
+panel
+# a step from the level known (monitors over DDC/CI: the last one read or set this session)
+# is shown at once — the bar's sun pushed, the level display up — before any monitor is
+# spoken to: the key, the bar and the display move together, the monitors follow
+SHOWN="" NOW=""
+if [[ $arg =~ ^[+-][0-9] && -z $PANEL ]]; then
+  read -r NOW 2>/dev/null <"$LEVEL"
+  if [[ $NOW =~ ^[0-9]{1,3}$ ]]; then
+    SHOWN=$((10#$NOW + 10#${arg:1} * (${arg:0:1}1))); ((SHOWN > 100)) && SHOWN=100; ((SHOWN < 0)) && SHOWN=0
+    note "$SHOWN"
+  fi
+fi
+maxes
+mapfile -t BUSES < <(buses)
+if [[ $arg =~ ^[0-9]{1,3}$ ]]; then
+  if ((${#BUSES[@]} || ${#PANEL})); then drain; exit 0; fi
+fi
+# a step starts from the level known (the last read or set: no DDC/CI conversation before the
+# change — each one is slow); the laptop's own screen's is read (instant). --level, or nothing
+# known yet: the first monitor is asked
+if [[ -n $SHOWN ]]; then
+  :                                               # (the level stepped from: read above)
+else
+  NOW=""
+  if [[ $arg != --level && -z $PANEL ]]; then
+    read -r NOW 2>/dev/null <"$LEVEL"; [[ $NOW =~ ^[0-9]{1,3}$ ]] || NOW=""
+  fi
+fi
+if [[ -z $NOW && -z $PANEL ]] && ((${#BUSES[@]})); then
+  # the buses may have been renumbered since they were cached (a monitor plugged in or out):
+  # a monitor that does not answer means look again, once
+  if ! get "${BUSES[0]}"; then
+    rm -f "$CACHE" "$MAXES"; maxes; mapfile -t BUSES < <(buses)
+    ((${#BUSES[@]})) && { get "${BUSES[0]}" || exit 0; }
+  fi
+fi
+if ((${#BUSES[@]} == 0)) && [[ -z $PANEL ]]; then
+  rm -f "$CACHE" "$WANT"
+  [[ $arg == --level ]] && exit 1
+  notify-send -a desktop -- "$ICON_SUN  brightness" "no monitor answered over DDC/CI — turn DDC/CI on in the monitor's own menu"
+  exit 1
+fi
+if [[ -n $PANEL ]]; then panel_get || exit 0; fi
+now=$((10#$NOW))
+if [[ $arg == --level ]]; then echo "$now" >"$LEVEL"; poke; echo "$now"; drain; exit 0; fi
+
+# (a step: the usage above lets nothing else through) — the new level shown at once, then set
+new=$((now + 10#${arg:1} * (${arg:0:1}1))); ((new > 100)) && new=100; ((new < 0)) && new=0
+[[ $new == "$SHOWN" ]] || note "$new"
+set_level "$new"
+drain

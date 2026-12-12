@@ -1,0 +1,40 @@
+#!/usr/bin/python3
+"""kawa-torrents — torrents: found through Prowlarr, added from anywhere, downloaded to ~/downloads.
+
+  kawa-torrents [LINK]         the window (the launcher's Torrents): search, the downloads; LINK added in it
+  kawa-torrents --open [LINK]  a magnet link clicked anywhere (xdg-open): added, one notice, no window
+  kawa-torrents add LINK…      added, no window; each said on a line
+  kawa-torrents magnet FILE    a .torrent file's magnet link, on the terminal and the clipboard (yazi's)
+  kawa-torrents --check        the program and libtorrent looked at: exit 1 says what is wrong
+  (kawa-prowlarr's tend, setup's inherit and the unit's engine are the desktop's own)
+
+LINK: a magnet link, a bare info hash, a link to a .torrent or its path.
+Exit: 0 · 1 it could not be done (said) · 2 wrong use.
+"""
+import os
+import sys
+
+HOME = os.path.expanduser("~")
+LIB = os.environ.get("KAWA_TORRENTS_LIB") or os.path.join(HOME, ".local/lib/fedokawaii/kawa-torrents")
+sys.path.insert(0, LIB)
+# (compiled once, kept in the cache: nothing beside the installed files)
+sys.pycache_prefix = os.path.join(os.environ.get("XDG_CACHE_HOME") or os.path.join(HOME, ".cache"), "kawa-torrents", "pyc")
+
+
+def main(argv):
+    cmd = argv[1] if len(argv) > 1 else ""
+    if cmd in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    if not os.path.isfile(os.path.join(LIB, "common.py")):
+        print(f"kawa-torrents: nothing at {LIB}: run the theme step (fedokawaii theme)", file=sys.stderr)
+        return 1
+    if cmd == "engine" and len(argv) == 2:
+        import engine
+        return engine.main()
+    import cli
+    return cli.main(argv[1:])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
